@@ -84,8 +84,7 @@ impl Args {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args = Args::parse(std::env::args().skip(1).collect())
-        .map_err(input_error)?;
+    let args = Args::parse(std::env::args().skip(1).collect()).map_err(input_error)?;
     let Some(command) = args.positionals.first().cloned() else {
         usage();
     };
@@ -179,7 +178,8 @@ struct ModelInfo {
 
 impl ModelInfo {
     fn load(path: &str, pinned: &'static str) -> Self {
-        let actual = integrity::digest(path).unwrap_or_else(|error| format!("unavailable: {error}"));
+        let actual =
+            integrity::digest(path).unwrap_or_else(|error| format!("unavailable: {error}"));
         let matched = actual == pinned;
         Self {
             path: path.to_string(),
@@ -417,8 +417,7 @@ fn scan(dir: &str) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn area_side(detection: &Detection) -> i32 {
-    (detection.rect[2] - detection.rect[0])
-        .max(detection.rect[3] - detection.rect[1]) as i32
+    (detection.rect[2] - detection.rect[0]).max(detection.rect[3] - detection.rect[1]) as i32
 }
 
 fn stream(args: &Args, gallery_dir: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
@@ -555,10 +554,7 @@ fn bench(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     let _dets2 = detector.detect(&img)?;
     let t_detect2 = t.elapsed();
 
-    println!(
-        "detect (first)  : {:>8.1} ms",
-        t_detect.as_secs_f64() * 1e3
-    );
+    println!("detect (first)  : {:>8.1} ms", t_detect.as_secs_f64() * 1e3);
     println!(
         "embed           : {:>8.1} ms ({} dims)",
         t_embed.as_secs_f64() * 1e3,
@@ -600,9 +596,7 @@ fn parse_fars(value: Option<&str>) -> Result<Vec<f32>, Box<dyn std::error::Error
 }
 
 fn eval_pairs(args: &Args, pairs: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let dataset_root = Path::new(pairs)
-        .parent()
-        .unwrap_or_else(|| Path::new("."));
+    let dataset_root = Path::new(pairs).parent().unwrap_or_else(|| Path::new("."));
     let dataset = DatasetMeta::load(dataset_root).map_err(input_error)?;
     let (detector, rec) = load()?;
     let thresholds = quality_thresholds()?;
@@ -635,7 +629,7 @@ fn eval_pairs(args: &Args, pairs: &str) -> Result<(), Box<dyn std::error::Error>
         return Ok(());
     }
 
-    println!("{:<6} {:<8} {:<34} {}", "label", "cosine", "A", "B");
+    println!("{:<6} {:<8} {:<34} B", "label", "cosine", "A");
     for result in &results {
         println!(
             "{:<6} {:<8.4} {:<34} {}",
@@ -657,10 +651,7 @@ fn eval_pairs(args: &Args, pairs: &str) -> Result<(), Box<dyn std::error::Error>
 
     let (size_bins, score_bins) = eval::bins(&results);
     print_bins("face-size bins (worse image per pair)", &size_bins);
-    print_bins(
-        "detection-score bins (worse image per pair)",
-        &score_bins,
-    );
+    print_bins("detection-score bins (worse image per pair)", &score_bins);
 
     print_provenance(
         &detector_info,
@@ -694,10 +685,7 @@ fn eval_pairs(args: &Args, pairs: &str) -> Result<(), Box<dyn std::error::Error>
         summarize("gated impostor", &gated.report.impostor);
         println!("gated AUC        : {:.4}", gated.report.auc());
         if let Some((t, err)) = gated.report.eer_threshold() {
-            println!(
-                "gated EER        : {t:.3}  (error {:.1}%)",
-                err * 100.0
-            );
+            println!("gated EER        : {t:.3}  (error {:.1}%)", err * 100.0);
         }
         print_operating_points("gated ", &gated.report, &far_list);
     }
@@ -991,9 +979,9 @@ fn identify_command(args: &Args, dir: &str) -> Result<(), Box<dyn std::error::Er
     let thresholds = quality_thresholds()?;
     let match_threshold = match args.value("threshold") {
         Some(value) => {
-            let parsed = value.parse::<f32>().map_err(|_| {
-                input_error(format!("--threshold: not a number: {value:?}"))
-            })?;
+            let parsed = value
+                .parse::<f32>()
+                .map_err(|_| input_error(format!("--threshold: not a number: {value:?}")))?;
             if !(-1.0..=1.0).contains(&parsed) {
                 return Err(input_error(format!(
                     "--threshold must be in [-1, 1], got {parsed}"
@@ -1037,8 +1025,11 @@ fn identify_command(args: &Args, dir: &str) -> Result<(), Box<dyn std::error::Er
                 "identify: quality gate excludes every gallery image",
             ));
         }
-        let gated_identities: std::collections::BTreeSet<&str> =
-            gated.entries.iter().map(|entry| entry.identity.as_str()).collect();
+        let gated_identities: std::collections::BTreeSet<&str> = gated
+            .entries
+            .iter()
+            .map(|entry| entry.identity.as_str())
+            .collect();
         if gated_identities.len() < 2 {
             return Err(input_error(
                 "identify: quality gate leaves fewer than two identities",

@@ -144,7 +144,11 @@ mod tests {
     use super::*;
 
     fn det(score: f32, rect: [f32; 4]) -> Detection {
-        Detection { score, rect, landmarks: [[0.0; 2]; 5] }
+        Detection {
+            score,
+            rect,
+            landmarks: [[0.0; 2]; 5],
+        }
     }
 
     #[test]
@@ -159,7 +163,10 @@ mod tests {
     #[test]
     fn nms_keeps_best_of_overlapping() {
         let kept = nms(
-            vec![det(0.7, [0.0, 0.0, 10.0, 10.0]), det(0.9, [1.0, 1.0, 11.0, 11.0])],
+            vec![
+                det(0.7, [0.0, 0.0, 10.0, 10.0]),
+                det(0.9, [1.0, 1.0, 11.0, 11.0]),
+            ],
             0.3,
         );
         assert_eq!(kept.len(), 1);
@@ -169,7 +176,10 @@ mod tests {
     #[test]
     fn nms_keeps_disjoint() {
         let kept = nms(
-            vec![det(0.8, [0.0, 0.0, 10.0, 10.0]), det(0.7, [50.0, 50.0, 60.0, 60.0])],
+            vec![
+                det(0.8, [0.0, 0.0, 10.0, 10.0]),
+                det(0.7, [50.0, 50.0, 60.0, 60.0]),
+            ],
             0.3,
         );
         assert_eq!(kept.len(), 2);

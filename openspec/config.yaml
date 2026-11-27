@@ -1,32 +1,37 @@
 schema: spec-driven
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+# Project context: constraints an agent cannot infer from the code.
+context: |
+  face-engine is a clean-room Rust face detection and recognition engine built on
+  tract-onnx with the YuNet detector and SFace recogniser. It replaces a vendor SDK
+  and must stay usable offline on a Raspberry Pi-class CPU.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+  Hard constraints:
+  - No Neurotechnology (or other vendor) SDK code, headers, binaries or runtime.
+    The build links only libc/libm/libgcc; keep the dependency tree pure Rust where possible.
+  - Model binaries are Apache-2.0, fetched by face-engine/tools/fetch_models.sh, and are
+    never committed. Do not add models/*.onnx to git.
+  - Evaluation images (face-engine/eval-data/, face-engine/eval-candid/) and any LFW copy
+    are local-only and must never be committed or redistributed. Only manifests, pairs
+    files and dataset.json are tracked.
+  - Both ONNX models expect raw 0-255 BGR input. Do not add (x - 127.5) / 128 scaling or
+    switch to RGB; that collapses SFace embeddings. See FACE_ENGINE_NOTES.md section 3.
+  - Model SHA-256 pins live in src/integrity.rs and are verified at load time.
+  - Inference is single-threaded by design. Do not add thread pools without a measured need.
+  - The deployment target includes Raspberry Pi 5 (aarch64, no CUDA); avoid dependencies or
+    build steps that break that target.
+  - Benchmark claims must come from BENCHMARKS.md external results, never from the local
+    portrait set's AUC 1.000, which is a ceiling effect.
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+# Per-artifact rules.
+rules:
+  proposal:
+    - Any change touching models, datasets or benchmarks MUST state the data provenance,
+      the licence, and whether the files stay local-only.
+    - State explicitly when a change alters benchmark claims, thresholds or operating points.
+  design:
+    - Record any model, preprocessing or quality-gate change that can move measured accuracy,
+      and name the evaluation that will detect the movement.
+  tasks:
+    - Every task MUST name its verification command or observable outcome.
+    - A change affecting build, fetch or CI inputs MUST include a fresh-clone verification task.

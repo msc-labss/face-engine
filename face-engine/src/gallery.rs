@@ -187,7 +187,12 @@ fn same_path(a: &Path, b: &Path) -> bool {
 fn is_image(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
-        .map(|extension| matches!(extension.to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png"))
+        .map(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "jpg" | "jpeg" | "png"
+            )
+        })
         .unwrap_or(false)
 }
 
@@ -373,11 +378,8 @@ mod tests {
                 entry("b", "b/1.jpg", vec![0.8, 0.2], true),
             ],
         };
-        let leave_one_out = gallery.rank_identities_excluding(
-            &[1.0, 0.0],
-            Some(Path::new("a/1.jpg")),
-            None,
-        );
+        let leave_one_out =
+            gallery.rank_identities_excluding(&[1.0, 0.0], Some(Path::new("a/1.jpg")), None);
         assert_eq!(leave_one_out[0].identity, "a");
         assert_eq!(leave_one_out[0].path, PathBuf::from("a/2.jpg"));
 

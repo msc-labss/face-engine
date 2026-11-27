@@ -1,0 +1,10 @@
+# Local-only model binaries. Fetch them with tools/fetch_models.sh.
+models/*.onnx
+
+# Local-only evaluation images. Manifests, pairs and READMEs stay tracked.
+eval-data/**/*.jpg
+eval-data/**/*.jpeg
+eval-data/**/*.png
+eval-candid/**/*.jpg
+eval-candid/**/*.jpeg
+eval-candid/**/*.png

@@ -9,6 +9,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+type CachedEmbedding = Option<(Vec<f32>, Quality)>;
+type EmbeddingResult = Result<CachedEmbedding, Box<dyn std::error::Error>>;
+
 #[derive(Clone)]
 pub struct PairResult {
     pub same: bool,
@@ -100,8 +103,7 @@ impl Report {
             let frr = if self.genuine.is_empty() {
                 0.0
             } else {
-                self.genuine.iter().filter(|&&s| s < t).count() as f32
-                    / self.genuine.len() as f32
+                self.genuine.iter().filter(|&&s| s < t).count() as f32 / self.genuine.len() as f32
             };
             let far = if self.impostor.is_empty() {
                 0.0
@@ -142,8 +144,7 @@ pub fn gated_report(results: &[PairResult], missed: &[String]) -> GatedReport {
     let mut accepted = Vec::new();
 
     for result in results {
-        let accepted_pair =
-            result.quality_a.gate.accepted && result.quality_b.gate.accepted;
+        let accepted_pair = result.quality_a.gate.accepted && result.quality_b.gate.accepted;
         if !accepted_pair {
             excluded_pairs += 1;
             if !result.quality_a.gate.accepted {
@@ -296,12 +297,14 @@ pub fn evaluate_with(
             "same" => true,
             "diff" => false,
             other => {
-                return Err(format!("{}:{}: unknown label `{other}`", pairs_path, line_no + 1).into())
+                return Err(
+                    format!("{}:{}: unknown label `{other}`", pairs_path, line_no + 1).into(),
+                )
             }
         };
         let (a, b) = (resolve(parts[1]), resolve(parts[2]));
 
-        let mut emb = |p: &Path| -> Result<Option<(Vec<f32>, Quality)>, Box<dyn std::error::Error>> {
+        let mut emb = |p: &Path| -> EmbeddingResult {
             if let Some(hit) = cache.get(p) {
                 return Ok(hit.clone());
             }

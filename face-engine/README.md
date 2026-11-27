@@ -19,7 +19,9 @@ Both are downloaded from the OpenCV Zoo repository and are not vendored in git.
 ## Build and run
 
 ```bash
+./tools/fetch_models.sh          # downloads both models and verifies their SHA-256
 cargo build --release
+cargo test                       # integration test runs when models/ is populated
 ./target/release/face-engine attrs   samples/obama_a.jpg
 ./target/release/face-engine match   samples/obama_a.jpg samples/obama_b.jpg
 ./target/release/face-engine gallery samples samples/obama_a.jpg
@@ -28,6 +30,10 @@ cargo build --release
 ./target/release/face-engine identify eval-data
 ./target/release/face-engine eval    eval-data/pairs.txt --json
 ```
+
+The fetch script pins an OpenCV Zoo commit and refuses a file whose hash does not match the
+constants in `src/integrity.rs`; see `models/README.md`. Without the models, `cargo test` skips the
+model-dependent tests rather than failing.
 
 The `eval-data/` set is local-only; see `eval-data/README.md`. The `identify` and
 `--json` examples require it.

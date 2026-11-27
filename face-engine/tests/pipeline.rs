@@ -27,7 +27,10 @@ fn models_match_pinned_hashes() {
 #[test]
 fn checksum_mismatch_is_rejected() {
     std::env::remove_var("FACE_ENGINE_SKIP_HASH");
-    let err = integrity::verify(YUNET, "0000000000000000000000000000000000000000000000000000000000000000");
+    let err = integrity::verify(
+        YUNET,
+        "0000000000000000000000000000000000000000000000000000000000000000",
+    );
     assert!(err.is_err(), "a wrong hash must be rejected");
 }
 
@@ -43,10 +46,18 @@ fn sample_set_separates_genuine_from_impostor() {
 
     assert_eq!(report.genuine.len(), 3, "expected 3 genuine pairs");
     assert_eq!(report.impostor.len(), 12, "expected 12 impostor pairs");
-    assert!(report.missed.is_empty(), "pairs without a face: {:?}", report.missed);
+    assert!(
+        report.missed.is_empty(),
+        "pairs without a face: {:?}",
+        report.missed
+    );
 
     let worst_genuine = report.genuine.iter().copied().fold(f32::INFINITY, f32::min);
-    let best_impostor = report.impostor.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let best_impostor = report
+        .impostor
+        .iter()
+        .copied()
+        .fold(f32::NEG_INFINITY, f32::max);
     assert!(
         worst_genuine > best_impostor,
         "genuine min {worst_genuine:.3} must exceed impostor max {best_impostor:.3}"
@@ -111,10 +122,7 @@ fn identify_json_has_stable_schema() {
         eprintln!("skipping: models not present");
         return;
     }
-    let root = std::env::temp_dir().join(format!(
-        "face-engine-identify-{}",
-        std::process::id()
-    ));
+    let root = std::env::temp_dir().join(format!("face-engine-identify-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("alice")).expect("create alice");
     std::fs::create_dir_all(root.join("bob")).expect("create bob");
@@ -184,10 +192,7 @@ fn eval_unlabeled_dataset_reports_fallback() {
         eprintln!("skipping: models not present");
         return;
     }
-    let root = std::env::temp_dir().join(format!(
-        "face-engine-unlabeled-{}",
-        std::process::id()
-    ));
+    let root = std::env::temp_dir().join(format!("face-engine-unlabeled-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("create temp root");
     let a = std::fs::canonicalize("samples/obama_a.jpg").expect("canonical a");
@@ -204,8 +209,7 @@ fn eval_unlabeled_dataset_reports_fallback() {
         "eval failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let value: serde_json::Value =
-        serde_json::from_slice(&output.stdout).expect("valid JSON");
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("valid JSON");
     assert_eq!(value["dataset"]["labelled"], false);
     assert_eq!(value["dataset"]["name"], "unlabeled local pairs");
     assert!(value["dataset"]["notes"]
@@ -221,10 +225,7 @@ fn eval_malformed_dataset_fails() {
         eprintln!("skipping: models not present");
         return;
     }
-    let root = std::env::temp_dir().join(format!(
-        "face-engine-malformed-{}",
-        std::process::id()
-    ));
+    let root = std::env::temp_dir().join(format!("face-engine-malformed-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("create temp root");
     std::fs::write(root.join("dataset.json"), "{").expect("write malformed metadata");

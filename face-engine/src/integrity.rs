@@ -50,10 +50,8 @@ mod tests {
 
     #[test]
     fn digest_of_known_content() {
-        let path = std::env::temp_dir().join(format!(
-            "face-engine-digest-{}.txt",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("face-engine-digest-{}.txt", std::process::id()));
         std::fs::write(&path, b"abc").expect("write fixture");
         let actual = digest(path.to_str().expect("utf-8 path")).expect("digest");
         assert_eq!(

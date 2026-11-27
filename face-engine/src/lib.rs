@@ -6,5 +6,5 @@ pub mod integrity;
 pub mod metrics;
 pub mod mjpeg;
 pub mod quality;
-pub mod yunet;
 pub mod sface;
+pub mod yunet;

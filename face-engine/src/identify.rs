@@ -115,19 +115,16 @@ pub fn evaluate(probes: &[GalleryEntry], gallery: &Gallery, threshold: f32) -> I
         let top = candidates.first();
         let top_identity = top.map(|candidate| candidate.identity.clone());
         let top_score = top.map(|candidate| candidate.score);
-        let dir_accepted = rank == Some(1) && top_score.map_or(false, |score| score >= threshold);
+        let dir_accepted = rank == Some(1) && top_score.is_some_and(|score| score >= threshold);
         if let Some(rank) = rank {
             ranks.push(rank);
         }
 
-        let open_candidates = gallery.rank_identities_excluding(
-            &probe.embedding,
-            None,
-            Some(&probe.identity),
-        );
+        let open_candidates =
+            gallery.rank_identities_excluding(&probe.embedding, None, Some(&probe.identity));
         let open_false = open_candidates
             .first()
-            .map_or(false, |candidate| candidate.score >= threshold);
+            .is_some_and(|candidate| candidate.score >= threshold);
 
         records.push(ProbeRecord {
             identity: probe.identity.clone(),
@@ -221,14 +218,11 @@ fn increment(row: &mut IdentityRow, record: &ProbeRecord) {
 
 fn increment_bin(bin: &mut IdentityBin, record: &ProbeRecord) {
     bin.probes += 1;
-    match record.rank {
-        Some(rank) => {
-            bin.closed_probes += 1;
-            if rank == 1 {
-                bin.rank1 += 1;
-            }
+    if let Some(rank) = record.rank {
+        bin.closed_probes += 1;
+        if rank == 1 {
+            bin.rank1 += 1;
         }
-        None => {}
     }
     if record.dir_accepted {
         bin.dir += 1;

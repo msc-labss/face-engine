@@ -14,7 +14,10 @@ pub struct Interval {
 /// as a strict independence-based bound.
 pub fn wilson(successes: usize, trials: usize) -> Interval {
     if trials == 0 {
-        return Interval { low: 0.0, high: 1.0 };
+        return Interval {
+            low: 0.0,
+            high: 1.0,
+        };
     }
     let n = trials as f64;
     let p = successes as f64 / n;
@@ -62,7 +65,8 @@ pub fn tar_at_far(genuine: &[f32], impostor: &[f32], far_target: f32) -> Option<
     }
     let target = far_target.clamp(0.0, 1.0);
 
-    let mut impostor_sorted: Vec<f32> = impostor.iter().copied().filter(|s| s.is_finite()).collect();
+    let mut impostor_sorted: Vec<f32> =
+        impostor.iter().copied().filter(|s| s.is_finite()).collect();
     impostor_sorted.sort_by(|a, b| a.total_cmp(b));
     if impostor_sorted.is_empty() {
         return None;
@@ -139,7 +143,7 @@ pub fn rank_report(ranks: &[usize]) -> RankReport {
         if rank == 1 {
             report.rank1 += 1;
         }
-        if rank >= 1 && rank <= 5 {
+        if (1..=5).contains(&rank) {
             report.rank5 += 1;
         }
     }
@@ -190,7 +194,13 @@ mod tests {
         assert_eq!(full.high, 1.0);
 
         let empty = wilson(0, 0);
-        assert_eq!(empty, Interval { low: 0.0, high: 1.0 });
+        assert_eq!(
+            empty,
+            Interval {
+                low: 0.0,
+                high: 1.0
+            }
+        );
     }
 
     #[test]

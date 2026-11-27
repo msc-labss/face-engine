@@ -3,6 +3,7 @@ name = "face-engine"
 version = "0.1.0"
 edition = "2021"
 description = "Clean-room face detection and recognition in Rust (no vendor SDK)"
+license = "Apache-2.0"
 
 [dependencies]
 tract-onnx = "0.23"

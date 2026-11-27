@@ -28,8 +28,8 @@ impl DatasetMeta {
         }
         let text = std::fs::read_to_string(&path)
             .map_err(|error| format!("{}: {error}", path.display()))?;
-        let value: Value = serde_json::from_str(&text)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let value: Value =
+            serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
         let required = |field: &str| -> Result<String, String> {
             value
                 .get(field)
@@ -100,10 +100,8 @@ mod tests {
     use super::*;
 
     fn temp_root(name: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "face-engine-dataset-{}-{name}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("face-engine-dataset-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).expect("create fixture directory");
         root
@@ -165,10 +163,7 @@ mod tests {
     #[test]
     fn missing_required_field_errors() {
         let root = temp_root("missing-field");
-        write_meta(
-            &root,
-            r#"{"name":"x","version":"1","source":"s"}"#,
-        );
+        write_meta(&root, r#"{"name":"x","version":"1","source":"s"}"#);
         let error = DatasetMeta::load(&root).expect_err("missing licence");
         assert!(error.contains("licence"), "{error}");
         std::fs::remove_dir_all(&root).ok();

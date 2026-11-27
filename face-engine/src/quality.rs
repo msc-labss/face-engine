@@ -52,7 +52,8 @@ impl QualityThresholds {
                 self.min_face_px
             ));
         }
-        if !self.min_detection_score.is_finite() || !(0.0..=1.0).contains(&self.min_detection_score) {
+        if !self.min_detection_score.is_finite() || !(0.0..=1.0).contains(&self.min_detection_score)
+        {
             return Err(format!(
                 "FACE_ENGINE_MIN_SCORE must be in [0, 1], got {}",
                 self.min_detection_score
@@ -143,11 +144,7 @@ impl Quality {
 
 /// Assess a detected face. The blur score is computed on the aligned 112x112
 /// crop, so it describes the recognition input rather than the raw box.
-pub fn assess(
-    image: &RgbImage,
-    detection: &Detection,
-    thresholds: &QualityThresholds,
-) -> Quality {
+pub fn assess(image: &RgbImage, detection: &Detection, thresholds: &QualityThresholds) -> Quality {
     let face_px = (detection.rect[2] - detection.rect[0])
         .max(detection.rect[3] - detection.rect[1])
         .max(0.0);
@@ -286,23 +283,21 @@ mod tests {
         let flat = RgbImage::from_pixel(112, 112, Rgb([128, 128, 128]));
         let flat_quality = assess(&flat, &det, &thresholds);
         assert!(flat_quality.blur < 1.0, "{flat_quality:?}");
-        assert!(flat_quality
-            .gate
-            .reasons
-            .contains(&GateReason::Blurry));
+        assert!(flat_quality.gate.reasons.contains(&GateReason::Blurry));
 
         let textured_quality = assess(&textured(), &det, &thresholds);
         assert!(textured_quality.blur > 1.0, "{textured_quality:?}");
-        assert!(!textured_quality
-            .gate
-            .reasons
-            .contains(&GateReason::Blurry));
+        assert!(!textured_quality.gate.reasons.contains(&GateReason::Blurry));
     }
 
     #[test]
     fn pose_offset_is_zero_frontal_and_high_shifted() {
         let image = textured();
-        let frontal_quality = assess(&image, &detection([0.0, 0.0, 112.0, 112.0], 1.0, frontal()), &permissive());
+        let frontal_quality = assess(
+            &image,
+            &detection([0.0, 0.0, 112.0, 112.0], 1.0, frontal()),
+            &permissive(),
+        );
         assert!(frontal_quality.pose_offset.abs() < 1e-6);
 
         let mut shifted = frontal();
