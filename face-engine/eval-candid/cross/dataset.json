@@ -1,0 +1,9 @@
+{
+  "name": "portrait-vs-candid",
+  "version": "2026-11-26",
+  "source": "local portrait + candid sets",
+  "licence": "mixed; see eval-data/manifest.jsonl and eval-candid/candid/manifest.jsonl",
+  "notes": "1:1 cross-set; genuine portrait-to-candid pairs; local-only",
+  "pairs": 924,
+  "identities": 15
+}

@@ -1,0 +1,9 @@
+{
+  "name": "samples",
+  "version": "2026-11-26",
+  "source": "Wikimedia Commons; U.S. federal government works",
+  "licence": "public domain (U.S. government works)",
+  "notes": "Six single-face portraits and one group photo; used by the integration test and CLI examples",
+  "pairs": 15,
+  "identities": 3
+}

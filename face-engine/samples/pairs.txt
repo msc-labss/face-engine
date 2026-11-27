@@ -1,0 +1,16 @@
+# same|diff  pathA  pathB
+same obama_a.jpg obama_b.jpg
+same biden_a.jpg biden_b.jpg
+same trump_a.jpg trump_b.jpg
+diff obama_a.jpg trump_a.jpg
+diff obama_a.jpg trump_b.jpg
+diff obama_b.jpg trump_a.jpg
+diff obama_b.jpg trump_b.jpg
+diff biden_a.jpg obama_a.jpg
+diff biden_a.jpg obama_b.jpg
+diff biden_b.jpg obama_a.jpg
+diff biden_b.jpg obama_b.jpg
+diff biden_a.jpg trump_a.jpg
+diff biden_a.jpg trump_b.jpg
+diff biden_b.jpg trump_a.jpg
+diff biden_b.jpg trump_b.jpg

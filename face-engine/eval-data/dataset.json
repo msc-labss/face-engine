@@ -1,0 +1,9 @@
+{
+  "name": "local-portraits",
+  "version": "2026-11-26",
+  "source": "Wikimedia Commons",
+  "licence": "per-image; see manifest.jsonl",
+  "notes": "20 public figures; 58 files, 57 usable after the 80 px filter; official portraits; local-only",
+  "pairs": 1596,
+  "identities": 20
+}

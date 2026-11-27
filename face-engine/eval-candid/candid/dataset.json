@@ -1,0 +1,9 @@
+{
+  "name": "candid",
+  "version": "2026-11-26",
+  "source": "Wikimedia Commons",
+  "licence": "per-image; see manifest.jsonl",
+  "notes": "Audited subset: 22 solo event photos across 15 identities; 5 identities have no usable candid image; rejected images in eval-candid/candid-rejected and excluded.txt; local-only",
+  "identities": 15,
+  "pairs": 231
+}
