@@ -1,8 +1,8 @@
 # Face-engine benchmarks
 
 Local-only benchmark matrix. Datasets are not redistributed; every run records its
-`dataset.json` provenance. Metrics use the default matching threshold 0.363 unless noted.
-Dates are run dates.
+`dataset.json` provenance. 1:1 rows use the default matching threshold 0.363 unless noted;
+1:N rows state their selected threshold and source. Dates are run dates.
 
 | Dataset / protocol | n | TAR@FAR 0.01 | TAR@FAR 0.001 | AUC | EER | rank-1 / rank-5 / DIR / FPIR | Date | Provenance |
 |---|---|---|---|---|---|---|---|---|
@@ -12,9 +12,11 @@ Dates are run dates.
 | LFW 1:1 (gated) | 4,449 pairs (2,290 / 2,159) | 0.9031 | 0.7812 (underpowered) | 0.9837 | 0.275 (4.97%) | — | 2026-11-26 | same, `--gate`; 1,551 pairs / 1,053 images excluded |
 | portrait-vs-candid 1:1 | 924 pairs (61 genuine / 863 impostor) | 0.8852 | 0.8525 (underpowered) | 0.9771 | 0.260 (4.79%) | — | 2026-11-26 | `eval-candid/cross/dataset.json`; 15 identities |
 | portrait-vs-candid 1:1 (gated) | 504 pairs (35 / 469) | 0.9143 (underpowered) | 0.9143 (underpowered) | 0.9656 | 0.320 (4.39%) | — | 2026-11-26 | same, `--gate`; 420 pairs / 10 images excluded |
-| candid 1:N (default) | 22 probes (14 closed-set, 8 skipped) | — | — | — | — | rank-1 14/14; rank-5 14/14; DIR 14/14; FPIR 4/22 (18.2%) | 2026-11-26 | `eval-candid/candid/dataset.json`; 15 identities |
-| candid 1:N (gated gallery) | 22 probes (7 closed-set, 15 skipped) | — | — | — | — | rank-1 7/7; DIR 7/7; FPIR 2/22 (9.1%) | 2026-11-26 | same, `--gate` |
-| candid 1:N (gated probes) | 12 probes (7 closed-set, 5 skipped) | — | — | — | — | rank-1 7/7; DIR 7/7; FPIR 2/12 (16.7%) | 2026-11-26 | same, `--gate-probes` |
+| candid-vs-candid 1:1 | 231 pairs (7 genuine / 224 impostor) | 1.0000 (underpowered) | 1.0000 (underpowered) | 1.0000 | 0.380 (0.0%) | — | 2026-11-30 | `eval-candid/candid/dataset.json`; `eval-candid/candid/pairs.txt` |
+| candid 1:N (default, simulation) | 22 probes (14 closed-set, 8 skipped) | — | — | — | — | rank-1 14/14; rank-5 14/14; DIR 14/14; FPIR 4/22 (18.2%) at 0.363 | 2026-11-26 | `eval-candid/candid/dataset.json`; 15 identities; leave-one-identity-out FPIR |
+| candid 1:N (gated gallery, simulation) | 22 probes (7 closed-set, 15 skipped) | — | — | — | — | rank-1 7/7; DIR 7/7; FPIR 2/22 (9.1%) at 0.363 | 2026-11-26 | same, `--gate`; simulation |
+| candid 1:N (gated probes, simulation) | 12 probes (7 closed-set, 5 skipped) | — | — | — | — | rank-1 7/7; DIR 7/7; FPIR 2/12 (16.7%) at 0.363 | 2026-11-26 | same, `--gate-probes`; simulation |
+| candid 1:N (disjoint, 10 gallery / 15 probe identities) | 22 probes (14 known / 8 unknown) | — | — | — | — | rank-1 13/14; DIR 13/14 (92.9%, CI 68.5–98.7%); FPIR 0/8 (0.0%, CI 0–32.4%) at 0.326 (`target_fpir` 0.01) | 2026-11-30 | local split; gallery portraits (10 ids), probes candid (15 ids); unknown = mike_pence, mitt_romney, nancy_pelosi, pete_buttigieg, ted_cruz; underpowered |
 | CFP-FP 1:1 | not run | — | — | — | — | — | — | dataset not available; generic importer tested |
 | AgeDB 1:1 | not run | — | — | — | — | — | — | dataset not available; generic importer tested |
 
@@ -39,14 +41,27 @@ Dates are run dates.
 - The candid set is an audited subset: 22 solo event photos across 15 of the 20 identities.
   Hillary Clinton had only a campaign poster; Kamala Harris, Condoleezza Rice, Colin Powell and
   Al Gore had no usable solo candid image. 61 downloaded images were excluded; they are in
-  `eval-candid/candid-rejected/` and listed in `eval-candid/candid/excluded.txt`. Eight identities
-  have one candid image and are skipped by closed-set 1:N.
-- The candid 1:N FPIR 4/22 (18.2%, Wilson CI 7.3–38.5%) is the most important result in this
-  table: on 15 identities, four probes matched another identity above 0.363. Gating the gallery
-  halves it to 2/22 but leaves only seven closed-set probes. The set is too small for a production
-  FPIR claim; it is a clear reason to collect more candid data and revisit 1:N calibration.
+  `eval-candid/candid-rejected/` and listed in `eval-candid/candid/excluded.txt`. In the
+  self-gallery rows eight identities have one candid image and are skipped by closed-set 1:N; the
+  disjoint row evaluates them against portrait galleries instead.
+- The candid-vs-candid 1:1 set is the same-domain baseline for candid 1:N: 7 genuine / 224
+  impostor, EER **0.380**, highest impostor **0.3789**. Two impostor pairs sit above the 0.363
+  default: `barack_obama/0` vs `marco_rubio/1` (0.3789) and `donald_trump/0` vs `joe_biden/4`
+  (0.3733). Probing both directions produces the four false matches behind the 18.2% simulation
+  FPIR. On the same 22 probes, 0.380 gives DIR 14/14 and FPIR 0/22; 0.405 gives DIR 12/14 and
+  FPIR 0/22. The 0.38–0.40 window is a candidate on 15 identities, not a production claim:
+  0/22 has a 95% upper bound near 15%.
+- The candid 1:N rows without `--gallery` are leave-one-identity-out simulations: each probe is
+  ranked against a gallery with its own identity removed, so the value is a confusion rate, not
+  FPIR over truly unknown identities. The disjoint row is the first real open-set measurement.
+- The disjoint row uses a pre-registered split: gallery = portraits of the ten identities not in
+  the unknown list; probes = all 15 candid identities. The 8 unknown probes (Pence, Romney,
+  Pelosi, Buttigieg, Cruz) give FPIR 0/8 (CI 0–32.4%), which is underpowered. DIR is 13/14: the
+  Elizabeth Warren candid probe ranks 7 with top match Obama at 0.238. `--fpir 0.01` selected
+  0.326 because every unknown probe scored below it; treat that as this split's operating point,
+  not a global threshold.
 - The cross-set 1:1 numbers use curated solo speech photos, not crowds or heavy occlusion. The
-  LFW row is the external generalization check; the candid row is the domain-shift check.
+  LFW row is the external generalization check; the candid rows are the domain-shift check.
 - CFP-FP and AgeDB were not available locally. `tools/import_pairs.py` is tested with a
   normalized fixture and documented for those datasets; the rows are marked not run
   rather than silently omitted.
@@ -73,7 +88,14 @@ python3 tools/build_pairs.py /tmp/candid-scan.tsv eval-candid/candid/pairs.txt \
 python3 tools/build_cross_pairs.py /tmp/portrait-scan.tsv /tmp/candid-scan.tsv \
   eval-candid/cross/pairs.txt --portrait-root eval-data --candid-root eval-candid/candid
 face-engine eval eval-candid/cross/pairs.txt --gate --json
+face-engine eval eval-candid/candid/pairs.txt --json
 face-engine identify eval-candid/candid --json
 face-engine identify eval-candid/candid --gate --json
 face-engine identify eval-candid/candid --gate-probes --json
+
+# Disjoint 1:N split (local-only; gallery portraits of ten identities, probes all 15 candid
+# identities). The unknown identities are mike_pence, mitt_romney, nancy_pelosi,
+# pete_buttigieg and ted_cruz.
+SPLIT=/tmp/opencode/identification-split
+face-engine identify "$SPLIT/probes" --gallery "$SPLIT/gallery" --fpir 0.01 --json
 ```

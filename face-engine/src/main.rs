@@ -4,7 +4,9 @@ use std::time::Instant;
 use face_engine::dataset::DatasetMeta;
 use face_engine::eval::{self, gated_report, BinRow, GatedReport, PairResult, Report};
 use face_engine::gallery::{self, EnrollmentStats, Gallery, IdentityMode};
-use face_engine::identify::{self, IdentifyReport, IdentityBin};
+use face_engine::identify::{
+    self, EvaluateOptions, IdentifyReport, IdentityBin, Protocol, ThresholdPolicy, ThresholdSource,
+};
 use face_engine::integrity;
 use face_engine::metrics::{self, OperatingPoint};
 use face_engine::quality::{self, QualityThresholds};
@@ -22,6 +24,50 @@ fn threshold() -> f32 {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(SFACE_THRESHOLD)
+}
+
+/// Resolve `--threshold`, `--fpir`, or the configured default into a policy.
+fn threshold_policy(args: &Args, disjoint: bool) -> Result<ThresholdPolicy, String> {
+    let explicit = args.value("threshold");
+    let target = args.value("fpir");
+    if explicit.is_some() && target.is_some() {
+        return Err("--threshold and --fpir are mutually exclusive".into());
+    }
+
+    if let Some(value) = target {
+        if !disjoint {
+            return Err("--fpir requires --gallery with a disjoint probe set".into());
+        }
+        let parsed = value
+            .parse::<f32>()
+            .map_err(|_| format!("--fpir: not a number: {value:?}"))?;
+        if !parsed.is_finite() || !(0.0..=1.0).contains(&parsed) {
+            return Err(format!("--fpir must be in [0, 1], got {parsed}"));
+        }
+        return Ok(ThresholdPolicy::TargetFpir { target: parsed });
+    }
+
+    if let Some(value) = explicit {
+        let parsed = value
+            .parse::<f32>()
+            .map_err(|_| format!("--threshold: not a number: {value:?}"))?;
+        if !parsed.is_finite() || !(-1.0..=1.0).contains(&parsed) {
+            return Err(format!("--threshold must be in [-1, 1], got {parsed}"));
+        }
+        return Ok(ThresholdPolicy::Fixed {
+            value: parsed,
+            source: ThresholdSource::Explicit,
+        });
+    }
+
+    let (value, source) = match std::env::var("FACE_ENGINE_THRESHOLD")
+        .ok()
+        .and_then(|value| value.parse::<f32>().ok())
+    {
+        Some(value) => (value, ThresholdSource::Env),
+        None => (SFACE_THRESHOLD, ThresholdSource::Default1to1),
+    };
+    Ok(ThresholdPolicy::Fixed { value, source })
 }
 
 fn input_error(message: impl Into<String>) -> Box<dyn std::error::Error> {
@@ -48,7 +94,9 @@ impl Args {
                     Some((key, value)) => (key.to_string(), Some(value.to_string())),
                     None => (rest.to_string(), None),
                 };
-                if value.is_none() && matches!(key.as_str(), "far" | "threshold") {
+                if value.is_none()
+                    && matches!(key.as_str(), "far" | "threshold" | "fpir" | "gallery")
+                {
                     i += 1;
                     if i >= args.len() {
                         return Err(format!("--{key} requires a value"));
@@ -93,7 +141,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let allowed: &[&str] = match command.as_str() {
         "gallery" | "stream" => &["no-gate"],
         "eval" => &["far", "gate", "json"],
-        "identify" => &["threshold", "gate", "gate-probes", "json"],
+        "identify" => &[
+            "threshold",
+            "fpir",
+            "gallery",
+            "gate",
+            "gate-probes",
+            "json",
+        ],
         _ => &[],
     };
     args.ensure_only(allowed).map_err(input_error)?;
@@ -121,7 +176,8 @@ usage:
   face-engine gallery <dir> <probe>      rank images in a directory against a probe
   face-engine bench   <image>            detection and embedding timings
   face-engine eval    <pairs.txt>        calibrate a threshold on labeled pairs
-  face-engine identify <dir>             1:N identification (rank-1/5, DIR, FPIR)
+  face-engine identify <probes> [--gallery <dir>] [--threshold <v> | --fpir <target>]
+                                        1:N identification (rank-1/5, DIR, FPIR, sweep)
   face-engine scan    <dir>              per-image face count, quality and gate (TSV)
   face-engine stream  [gallery]          read MJPEG from stdin, match each frame
 
@@ -257,7 +313,7 @@ fn print_enrollment_stats(label: &str, stats: &EnrollmentStats, gate: bool) {
     if gate {
         for rejection in &stats.rejections {
             eprintln!(
-                "{label}: skip {} ({}; face_px={:.0}, score={:.3}, blur={:.1}, pose={:.3})",
+                "{label}: skip {} ({}; face_px={:.0}, iod={:.0}, score={:.3}, blur={:.1}, pose={:.3})",
                 rejection.path.display(),
                 rejection
                     .reasons
@@ -266,6 +322,7 @@ fn print_enrollment_stats(label: &str, stats: &EnrollmentStats, gate: bool) {
                     .collect::<Vec<_>>()
                     .join(","),
                 rejection.face_px,
+                rejection.iod_px,
                 rejection.detection_score,
                 rejection.blur,
                 rejection.pose_offset
@@ -977,24 +1034,18 @@ fn identify_command(args: &Args, dir: &str) -> Result<(), Box<dyn std::error::Er
     let dataset = DatasetMeta::load(Path::new(dir)).map_err(input_error)?;
     let (detector, rec) = load()?;
     let thresholds = quality_thresholds()?;
-    let match_threshold = match args.value("threshold") {
-        Some(value) => {
-            let parsed = value
-                .parse::<f32>()
-                .map_err(|_| input_error(format!("--threshold: not a number: {value:?}")))?;
-            if !(-1.0..=1.0).contains(&parsed) {
-                return Err(input_error(format!(
-                    "--threshold must be in [-1, 1], got {parsed}"
-                )));
-            }
-            parsed
-        }
-        None => threshold(),
+    let gallery_dir = args.value("gallery");
+    let protocol = if gallery_dir.is_some() {
+        Protocol::Disjoint
+    } else {
+        Protocol::SelfGallery
     };
+    let policy = threshold_policy(args, gallery_dir.is_some()).map_err(input_error)?;
 
     let start = Instant::now();
-    let (entries, stats) = gallery::load_entries(
-        Path::new(dir),
+    let gallery_root = gallery_dir.unwrap_or(dir);
+    let (gallery_entries, gallery_stats) = gallery::load_entries(
+        Path::new(gallery_root),
         true,
         IdentityMode::TopLevel,
         &detector,
@@ -1002,20 +1053,46 @@ fn identify_command(args: &Args, dir: &str) -> Result<(), Box<dyn std::error::Er
         &thresholds,
         None,
     )?;
+    let (probe_entries, probe_stats) = if gallery_dir.is_some() {
+        let (entries, stats) = gallery::load_entries(
+            Path::new(dir),
+            true,
+            IdentityMode::TopLevel,
+            &detector,
+            &rec,
+            &thresholds,
+            None,
+        )?;
+        (entries, Some(stats))
+    } else {
+        (gallery_entries.clone(), None)
+    };
 
-    let identities: std::collections::BTreeSet<String> =
-        entries.iter().map(|entry| entry.identity.clone()).collect();
-    if identities.len() < 2 {
+    let gallery_identities: std::collections::BTreeSet<String> = gallery_entries
+        .iter()
+        .map(|entry| entry.identity.clone())
+        .collect();
+    if gallery_identities.len() < 2 {
         return Err(input_error(format!(
-            "identify: need at least two identities, found {}",
-            identities.len()
+            "identify: need at least two gallery identities, found {}",
+            gallery_identities.len()
         )));
     }
-    print_enrollment_stats("identify", &stats, args.has("gate"));
 
-    let ungated_gallery = Gallery::from_entries(entries.clone(), false);
+    if gallery_dir.is_some() {
+        print_enrollment_stats("identify gallery", &gallery_stats, args.has("gate"));
+        if let Some(stats) = &probe_stats {
+            if args.has("gate-probes") {
+                print_enrollment_stats("identify probes", stats, true);
+            }
+        }
+    } else {
+        print_enrollment_stats("identify", &gallery_stats, args.has("gate"));
+    }
+
+    let ungated_gallery = Gallery::from_entries(gallery_entries.clone(), false);
     let gated_gallery = if args.has("gate") {
-        Some(Gallery::from_entries(entries.clone(), true))
+        Some(Gallery::from_entries(gallery_entries, true))
     } else {
         None
     };
@@ -1038,23 +1115,45 @@ fn identify_command(args: &Args, dir: &str) -> Result<(), Box<dyn std::error::Er
     }
 
     let probes: Vec<_> = if args.has("gate-probes") {
-        entries
+        probe_entries
             .iter()
             .filter(|entry| entry.quality.gate.accepted)
             .cloned()
             .collect()
     } else {
-        entries.clone()
+        probe_entries.clone()
     };
     if probes.is_empty() {
         return Err(input_error("identify: no probes remain"));
     }
-    let rejected_probes = entries.len() - probes.len();
+    let rejected_probes = probe_entries.len() - probes.len();
 
-    let ungated = identify::evaluate(&probes, &ungated_gallery, match_threshold);
-    let gated = gated_gallery
-        .as_ref()
-        .map(|gallery| identify::evaluate(&probes, gallery, match_threshold));
+    if gallery_dir.is_some() {
+        let overlaps = identify::overlapping_paths(&ungated_gallery, &probes);
+        if !overlaps.is_empty() {
+            eprintln!(
+                "warning: {} probe path(s) also appear in the gallery; first: {}",
+                overlaps.len(),
+                overlaps[0].display()
+            );
+        }
+    }
+
+    let options = |before_gate: usize| EvaluateOptions {
+        protocol,
+        policy,
+        gallery_identities_before_gate: before_gate,
+    };
+    let ungated = identify::evaluate(&probes, &ungated_gallery, options(gallery_identities.len()))
+        .map_err(input_error)?;
+    let gated = match &gated_gallery {
+        Some(gallery) => Some(
+            identify::evaluate(&probes, gallery, options(gallery_identities.len()))
+                .map_err(input_error)?,
+        ),
+        None => None,
+    };
+    let threshold = ungated.threshold;
 
     let detector_info = ModelInfo::load(&yunet_path(), integrity::YUNET_SHA256);
     let recognizer_info = ModelInfo::load(&sface_path(), integrity::SFACE_SHA256);
@@ -1065,14 +1164,12 @@ fn identify_command(args: &Args, dir: &str) -> Result<(), Box<dyn std::error::Er
             args,
             &ungated,
             &gated,
-            match_threshold,
+            &gallery_stats,
             &thresholds,
-            stats.skipped,
             rejected_probes,
             &detector_info,
             &recognizer_info,
             elapsed,
-            identities.len(),
         );
         value["dataset"] = dataset.json();
         println!("{}", serde_json::to_string_pretty(&value)?);
@@ -1082,19 +1179,19 @@ fn identify_command(args: &Args, dir: &str) -> Result<(), Box<dyn std::error::Er
     if rejected_probes > 0 {
         println!("probes rejected  : {rejected_probes}");
     }
-    print_identify_report("", &ungated, match_threshold);
+    print_identify_report("", &ungated);
     if let Some(gated) = &gated {
         println!();
         println!(
             "gated            : excluded {} gallery image(s), {} probe(s) rejected",
-            stats.skipped, rejected_probes
+            gallery_stats.skipped, rejected_probes
         );
-        print_identify_report("gated ", gated, match_threshold);
+        print_identify_report("gated ", gated);
     }
     print_provenance(
         &detector_info,
         &recognizer_info,
-        match_threshold,
+        threshold,
         &thresholds,
         args.has("gate"),
         "identification",
@@ -1104,36 +1201,73 @@ fn identify_command(args: &Args, dir: &str) -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 
-fn print_identify_report(prefix: &str, report: &IdentifyReport, threshold: f32) {
+fn format_fraction(count: usize, denominator: usize, rate: Option<f32>) -> String {
+    match rate {
+        Some(rate) => format!("{count}/{denominator} ({:.1}%)", rate * 100.0),
+        None => format!("{count}/{denominator} (n/a)"),
+    }
+}
+
+fn print_identify_report(prefix: &str, report: &IdentifyReport) {
+    let simulation = if report.fpir_simulated {
+        " (leave-one-identity-out simulation)"
+    } else {
+        ""
+    };
     println!(
-        "{prefix}probes           : {} ({} closed-set, {} skipped)",
-        report.probes, report.closed_probes, report.skipped
+        "{prefix}protocol         : {}{simulation}",
+        report.protocol.as_str()
+    );
+    println!(
+        "{prefix}gallery          : {} identities ({} before gate)",
+        report.gallery_identities, report.gallery_identities_before_gate
+    );
+    println!(
+        "{prefix}probes           : {} ({} known, {} unknown; {} closed-set, {} skipped)",
+        report.probes,
+        report.known_probes,
+        report.unknown_probes,
+        report.closed_probes,
+        report.skipped
     );
     println!("{prefix}identities       : {}", report.identities);
     println!(
-        "{prefix}rank-1           : {}/{} ({:.1}%)",
-        report.rank.rank1,
-        report.closed_probes,
-        report.rank1_rate() * 100.0
+        "{prefix}rank-1           : {}",
+        format_fraction(report.rank.rank1, report.closed_probes, report.rank1_rate())
     );
     println!(
-        "{prefix}rank-5           : {}/{} ({:.1}%)",
-        report.rank.rank5,
-        report.closed_probes,
-        report.rank5_rate() * 100.0
+        "{prefix}rank-5           : {}",
+        format_fraction(report.rank.rank5, report.closed_probes, report.rank5_rate())
     );
     println!(
-        "{prefix}DIR@{threshold:.3}        : {}/{} ({:.1}%)",
-        report.dir,
-        report.closed_probes,
-        report.dir_rate() * 100.0
+        "{prefix}DIR@{:.3}        : {}",
+        report.threshold,
+        format_fraction(report.dir, report.dir_denominator(), report.dir_rate())
     );
     println!(
-        "{prefix}FPIR             : {}/{} ({:.1}%)",
-        report.fpir,
-        report.probes,
-        report.fpir_rate() * 100.0
+        "{prefix}FPIR{} : {}",
+        if report.fpir_simulated {
+            " (simulated)"
+        } else {
+            ""
+        },
+        format_fraction(report.fpir, report.fpir_denominator(), report.fpir_rate())
     );
+    println!(
+        "{prefix}operating point  : {:.3} ({})",
+        report.threshold,
+        report.threshold_source.as_str()
+    );
+    println!("{prefix}sweep:");
+    println!("  {:>9}  {:>16}  {:>16}", "threshold", "DIR", "FPIR");
+    for point in &report.sweep {
+        println!(
+            "  {:>9.3}  {:>16}  {:>16}",
+            point.threshold,
+            format_fraction(point.dir, point.dir_denominator, point.dir_rate()),
+            format_fraction(point.fpir, point.fpir_denominator, point.fpir_rate())
+        );
+    }
     println!("{prefix}per-identity:");
     println!(
         "  {:<24} {:>6} {:>6} {:>5} {:>5} {:>5}",
@@ -1147,6 +1281,64 @@ fn print_identify_report(prefix: &str, report: &IdentifyReport, threshold: f32) 
     }
     print_identity_bins(prefix, "face-size bins", &report.size_bins);
     print_identity_bins(prefix, "detection-score bins", &report.score_bins);
+    print_identify_failures(prefix, report);
+}
+
+fn print_identify_failures(prefix: &str, report: &IdentifyReport) {
+    let mut printed = false;
+    for record in &report.records {
+        let dir_miss = record.known && record.rank.is_some() && !record.dir_accepted;
+        let fpir_false = if report.fpir_simulated {
+            record.open_false
+        } else {
+            !record.known && record.open_false
+        };
+        if !dir_miss && !fpir_false {
+            continue;
+        }
+        if !printed {
+            println!("{prefix}failures:");
+            printed = true;
+        }
+        let reasons = if record.quality_reasons.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " reasons={}",
+                record
+                    .quality_reasons
+                    .iter()
+                    .map(|reason| reason.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        };
+        println!(
+            "  identity={} path={} rank={} top={} {} open={} {} q(face_px={:.0}, iod={:.0}, blur={:.1}, pose={:.3}, score={:.3}){}",
+            record.identity,
+            record.path.display(),
+            record
+                .rank
+                .map(|rank| rank.to_string())
+                .unwrap_or_else(|| "-".into()),
+            record.top_identity.as_deref().unwrap_or("-"),
+            record
+                .top_score
+                .map(|score| format!("{score:.3}"))
+                .unwrap_or_else(|| "-".into()),
+            record.open_identity.as_deref().unwrap_or("-"),
+            record
+                .open_score
+                .map(|score| format!("{score:.3}"))
+                .unwrap_or_else(|| "-".into()),
+            record.face_px,
+            record.iod_px,
+            record.blur,
+            record.pose_offset,
+            record.detection_score,
+            reasons
+        );
+    }
 }
 
 fn print_identity_bins(prefix: &str, title: &str, bins: &[IdentityBin]) {
@@ -1189,44 +1381,107 @@ fn identity_bin_json(bin: &IdentityBin) -> Value {
     })
 }
 
+fn ci_json(count: usize, total: usize) -> Value {
+    if total == 0 {
+        Value::Null
+    } else {
+        let ci = metrics::wilson(count, total);
+        json!([ci.low, ci.high])
+    }
+}
+
 fn identify_report_json(report: &IdentifyReport) -> Value {
-    let rank1_ci = metrics::wilson(report.rank.rank1, report.closed_probes);
-    let rank5_ci = metrics::wilson(report.rank.rank5, report.closed_probes);
-    let dir_ci = metrics::wilson(report.dir, report.closed_probes);
-    let fpir_ci = metrics::wilson(report.fpir, report.probes);
+    let dir_denominator = report.dir_denominator();
+    let fpir_denominator = report.fpir_denominator();
     json!({
+        "protocol": report.protocol.as_str(),
+        "fpir_simulated": report.fpir_simulated,
+        "gallery_identities": report.gallery_identities,
+        "gallery_identities_before_gate": report.gallery_identities_before_gate,
         "identities": report.identities,
         "probes": report.probes,
+        "known_probes": report.known_probes,
+        "unknown_probes": report.unknown_probes,
         "closed_probes": report.closed_probes,
         "skipped": report.skipped,
+        "threshold": report.threshold,
+        "threshold_source": report.threshold_source.as_str(),
+        "operating_point": {
+            "threshold": report.threshold,
+            "source": report.threshold_source.as_str(),
+            "underpowered": report.underpowered,
+            "dir": {
+                "n": report.dir,
+                "denominator": dir_denominator,
+                "rate": rate_json(report.dir, dir_denominator),
+                "ci": ci_json(report.dir, dir_denominator),
+            },
+            "fpir": {
+                "n": report.fpir,
+                "denominator": fpir_denominator,
+                "rate": rate_json(report.fpir, fpir_denominator),
+                "ci": ci_json(report.fpir, fpir_denominator),
+                "defined": report.fpir_defined(),
+                "simulated": report.fpir_simulated,
+            },
+        },
         "rank1": {
             "n": report.rank.rank1,
+            "denominator": report.closed_probes,
             "rate": rate_json(report.rank.rank1, report.closed_probes),
-            "ci": [rank1_ci.low, rank1_ci.high],
+            "ci": ci_json(report.rank.rank1, report.closed_probes),
         },
         "rank5": {
             "n": report.rank.rank5,
+            "denominator": report.closed_probes,
             "rate": rate_json(report.rank.rank5, report.closed_probes),
-            "ci": [rank5_ci.low, rank5_ci.high],
+            "ci": ci_json(report.rank.rank5, report.closed_probes),
         },
         "dir": {
             "n": report.dir,
-            "rate": rate_json(report.dir, report.closed_probes),
-            "ci": [dir_ci.low, dir_ci.high],
+            "denominator": dir_denominator,
+            "rate": rate_json(report.dir, dir_denominator),
+            "ci": ci_json(report.dir, dir_denominator),
         },
         "fpir": {
             "n": report.fpir,
-            "rate": rate_json(report.fpir, report.probes),
-            "ci": [fpir_ci.low, fpir_ci.high],
+            "denominator": fpir_denominator,
+            "rate": rate_json(report.fpir, fpir_denominator),
+            "ci": ci_json(report.fpir, fpir_denominator),
+            "defined": report.fpir_defined(),
+            "simulated": report.fpir_simulated,
         },
+        "sweep": report.sweep.iter().map(|point| json!({
+            "threshold": point.threshold,
+            "dir": {
+                "n": point.dir,
+                "denominator": point.dir_denominator,
+                "rate": point.dir_rate(),
+                "ci": ci_json(point.dir, point.dir_denominator),
+            },
+            "fpir": {
+                "n": point.fpir,
+                "denominator": point.fpir_denominator,
+                "rate": point.fpir_rate(),
+                "ci": ci_json(point.fpir, point.fpir_denominator),
+            },
+        })).collect::<Vec<_>>(),
         "probe_records": report.records.iter().map(|record| json!({
             "identity": record.identity,
             "path": record.path.display().to_string(),
+            "known": record.known,
             "rank": record.rank,
             "top_identity": record.top_identity,
             "top_score": record.top_score,
+            "dir_accepted": record.dir_accepted,
+            "open_false": record.open_false,
+            "open_identity": record.open_identity,
+            "open_score": record.open_score,
             "face_px": record.face_px,
+            "iod_px": record.iod_px,
             "detection_score": record.detection_score,
+            "blur": record.blur,
+            "pose_offset": record.pose_offset,
             "quality_accepted": record.quality_accepted,
             "quality_reasons": record.quality_reasons.iter().map(|reason| reason.as_str()).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
@@ -1252,15 +1507,34 @@ fn identify_json(
     args: &Args,
     ungated: &IdentifyReport,
     gated: &Option<IdentifyReport>,
-    threshold: f32,
+    stats: &EnrollmentStats,
     thresholds: &QualityThresholds,
-    excluded_images: usize,
     rejected_probes: usize,
     detector_info: &ModelInfo,
     recognizer_info: &ModelInfo,
     elapsed: f64,
-    identities: usize,
 ) -> Value {
+    let gate_enabled = args.has("gate");
+    let excluded_images = if gate_enabled { stats.skipped } else { 0 };
+    let excluded: Vec<Value> = if gate_enabled {
+        stats
+            .rejections
+            .iter()
+            .map(|rejection| {
+                json!({
+                    "path": rejection.path.display().to_string(),
+                    "reasons": rejection.reasons.iter().map(|reason| reason.as_str()).collect::<Vec<_>>(),
+                    "face_px": rejection.face_px,
+                    "iod_px": rejection.iod_px,
+                    "detection_score": rejection.detection_score,
+                    "blur": rejection.blur,
+                    "pose_offset": rejection.pose_offset,
+                })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     json!({
         "schema_version": 1,
         "protocol": "identification",
@@ -1268,9 +1542,10 @@ fn identify_json(
             "detector": detector_info.json(),
             "recognizer": recognizer_info.json(),
         },
-        "threshold": threshold,
+        "threshold": ungated.threshold,
+        "threshold_source": ungated.threshold_source.as_str(),
         "gate": {
-            "enabled": args.has("gate"),
+            "enabled": gate_enabled,
             "thresholds": {
                 "min_face_px": thresholds.min_face_px,
                 "min_detection_score": thresholds.min_detection_score,
@@ -1278,15 +1553,20 @@ fn identify_json(
                 "max_pose_offset": thresholds.max_pose_offset,
             },
             "excluded_images": excluded_images,
+            "would_fail_images": stats.skipped,
             "rejected_probes": rejected_probes,
+            "excluded": excluded,
         },
         "identification": {
             "ungated": identify_report_json(ungated),
             "gated": gated.as_ref().map(identify_report_json),
         },
         "counts": {
-            "identities": identities,
+            "gallery_identities": ungated.gallery_identities_before_gate,
+            "identities": ungated.identities,
             "probes": ungated.probes,
+            "known_probes": ungated.known_probes,
+            "unknown_probes": ungated.unknown_probes,
             "closed_probes": ungated.closed_probes,
         },
         "elapsed_s": elapsed,

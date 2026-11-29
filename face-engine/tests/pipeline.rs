@@ -142,6 +142,7 @@ fn identify_json_has_stable_schema() {
 
     let output = Command::new(env!("CARGO_BIN_EXE_face-engine"))
         .args(["identify", root.to_str().expect("utf-8 temp dir"), "--json"])
+        .env_remove("FACE_ENGINE_THRESHOLD")
         .output()
         .expect("run identify --json");
     assert!(
@@ -172,16 +173,32 @@ fn identify_json_has_stable_schema() {
     assert_eq!(ungated["probes"], 4);
     assert_eq!(ungated["closed_probes"], 4);
     assert_eq!(ungated["rank1"]["n"], 4);
+    assert_eq!(ungated["protocol"], "self_gallery");
+    assert_eq!(ungated["fpir_simulated"], true);
+    assert_eq!(ungated["known_probes"], 4);
+    assert_eq!(ungated["unknown_probes"], 0);
+    assert_eq!(ungated["threshold_source"], "default_1to1");
+    assert!(ungated["operating_point"].is_object());
+    assert!(ungated["sweep"].as_array().expect("sweep array").len() >= 21);
+    assert_eq!(ungated["fpir"]["denominator"], 4);
     assert!(ungated["per_identity"].is_array());
-    assert_eq!(
-        ungated["probe_records"]
-            .as_array()
-            .expect("probe records")
-            .len(),
-        4
-    );
+    let records = ungated["probe_records"].as_array().expect("probe records");
+    assert_eq!(records.len(), 4);
+    for key in [
+        "known",
+        "dir_accepted",
+        "open_false",
+        "open_identity",
+        "open_score",
+        "iod_px",
+        "blur",
+        "pose_offset",
+    ] {
+        assert!(records[0].get(key).is_some(), "missing probe field {key}");
+    }
     assert!(ungated["bins"]["detection_score"].is_array());
     assert!(value["identification"]["gated"].is_null());
+    assert!(value["gate"]["excluded"].is_array());
 
     std::fs::remove_dir_all(&root).ok();
 }

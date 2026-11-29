@@ -54,9 +54,13 @@ environment variables are the documented `FACE_ENGINE_*` options below.
   paths resolve against the pairs file's directory; embeddings are cached per image, so a
   1,500-pair run takes seconds, not minutes. `--gate` compares ungated and gated results;
   `--json` emits the machine-readable report.
-- **`identify <dir>`** — 1:N evaluation over `<identity>/<image>` directories: closed-set
-  rank-1/rank-5, open-set DIR/FPIR, per-identity rows and quality bins. `--gate` gates
-  gallery enrollment; `--gate-probes` also drops low-quality probes; `--json` emits JSON.
+- **`identify <probes> [--gallery <dir>]`** — 1:N evaluation over `<identity>/<image>` trees.
+  With `--gallery`, gallery and probes are disjoint: probes whose identity is enrolled feed DIR,
+  and probes with an unknown identity feed FPIR. Without `--gallery`, the tree is its own gallery
+  and FPIR is labelled as a leave-one-identity-out simulation. The report includes a threshold
+  sweep, per-probe decisions and failure evidence. `--threshold <v>` or `--fpir <target>` chooses
+  the operating point; `--gate` gates gallery enrollment; `--gate-probes` also drops low-quality
+  probes; `--json` emits JSON.
 - **`scan <dir>`** — walks a directory recursively and prints per-image face count, best
   detection score, largest face size, quality metrics and gate status (TSV). Used to filter
   the evaluation set and to audit enrollment quality.
@@ -64,8 +68,11 @@ environment variables are the documented `FACE_ENGINE_*` options below.
   or matches against every face in `gallery`. Gallery enrollment is quality-gated by
   default; `--no-gate` restores the ungated path.
 
-The decision threshold is `0.363` (SFace reference). Override it with
-`FACE_ENGINE_THRESHOLD=0.32` once you have calibrated on your own data.
+The default 1:1 threshold is `0.363` (SFace reference). `--threshold <value>` sets it explicitly,
+`FACE_ENGINE_THRESHOLD=0.32` sets the environment default, and the report records the source
+(`explicit`, `env` or `default_1to1`). For 1:N, prefer `--gallery <dir> --fpir 0.01`: the threshold
+is then selected from the measured unknown-probe FPIR and reported as `target_fpir`, instead of
+being inherited from the 1:1 default. The choice is always shown in the threshold sweep.
 
 The enrollment quality gate defaults to a largest face side of 80 px, detection score
 0.80, Laplacian-variance blur 50 and pose offset 0.25. Override them with
