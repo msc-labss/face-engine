@@ -1139,19 +1139,67 @@ fn identify_command(args: &Args, dir: &str) -> Result<(), Box<dyn std::error::Er
         }
     }
 
-    let options = |before_gate: usize| EvaluateOptions {
+    let options = |policy: ThresholdPolicy| EvaluateOptions {
         protocol,
         policy,
-        gallery_identities_before_gate: before_gate,
+        gallery_identities_before_gate: gallery_identities.len(),
     };
-    let ungated = identify::evaluate(&probes, &ungated_gallery, options(gallery_identities.len()))
-        .map_err(input_error)?;
-    let gated = match &gated_gallery {
-        Some(gallery) => Some(
-            identify::evaluate(&probes, gallery, options(gallery_identities.len()))
-                .map_err(input_error)?,
-        ),
-        None => None,
+    let (ungated, gated) = match (&gated_gallery, policy) {
+        (Some(gated_entries), ThresholdPolicy::TargetFpir { .. }) => {
+            let ungated_unknown = identify::unknown_probe_count(&probes, &ungated_gallery);
+            let gated_unknown = identify::unknown_probe_count(&probes, gated_entries);
+            if ungated_unknown == 0 && gated_unknown == 0 {
+                return Err(input_error(
+                    "--fpir: no unknown probes in either the ungated or gated gallery; \
+                     FPIR is undefined",
+                ));
+            }
+            if ungated_unknown == 0 {
+                let gated_report = identify::evaluate(&probes, gated_entries, options(policy))
+                    .map_err(input_error)?;
+                let ungated_report = identify::evaluate(
+                    &probes,
+                    &ungated_gallery,
+                    options(ThresholdPolicy::Fixed {
+                        value: gated_report.threshold,
+                        source: ThresholdSource::TargetFpir,
+                    }),
+                )
+                .map_err(input_error)?;
+                (ungated_report, Some(gated_report))
+            } else if gated_unknown == 0 {
+                let ungated_report = identify::evaluate(&probes, &ungated_gallery, options(policy))
+                    .map_err(input_error)?;
+                let gated_report = identify::evaluate(
+                    &probes,
+                    gated_entries,
+                    options(ThresholdPolicy::Fixed {
+                        value: ungated_report.threshold,
+                        source: ThresholdSource::TargetFpir,
+                    }),
+                )
+                .map_err(input_error)?;
+                (ungated_report, Some(gated_report))
+            } else {
+                let ungated_report = identify::evaluate(&probes, &ungated_gallery, options(policy))
+                    .map_err(input_error)?;
+                let gated_report = identify::evaluate(&probes, gated_entries, options(policy))
+                    .map_err(input_error)?;
+                (ungated_report, Some(gated_report))
+            }
+        }
+        (Some(gated_entries), _) => {
+            let ungated_report = identify::evaluate(&probes, &ungated_gallery, options(policy))
+                .map_err(input_error)?;
+            let gated_report =
+                identify::evaluate(&probes, gated_entries, options(policy)).map_err(input_error)?;
+            (ungated_report, Some(gated_report))
+        }
+        (None, _) => {
+            let ungated_report = identify::evaluate(&probes, &ungated_gallery, options(policy))
+                .map_err(input_error)?;
+            (ungated_report, None)
+        }
     };
     let threshold = ungated.threshold;
 
@@ -1208,6 +1256,21 @@ fn format_fraction(count: usize, denominator: usize, rate: Option<f32>) -> Strin
     }
 }
 
+fn format_fraction_with_ci(count: usize, denominator: usize, rate: Option<f32>) -> String {
+    match rate {
+        Some(rate) => {
+            let ci = metrics::wilson(count, denominator);
+            format!(
+                "{count}/{denominator} ({:.1}%, 95% CI {:.1}-{:.1}%)",
+                rate * 100.0,
+                ci.low * 100.0,
+                ci.high * 100.0
+            )
+        }
+        None => format!("{count}/{denominator} (n/a)"),
+    }
+}
+
 fn print_identify_report(prefix: &str, report: &IdentifyReport) {
     let simulation = if report.fpir_simulated {
         " (leave-one-identity-out simulation)"
@@ -1242,7 +1305,7 @@ fn print_identify_report(prefix: &str, report: &IdentifyReport) {
     println!(
         "{prefix}DIR@{:.3}        : {}",
         report.threshold,
-        format_fraction(report.dir, report.dir_denominator(), report.dir_rate())
+        format_fraction_with_ci(report.dir, report.dir_denominator(), report.dir_rate())
     );
     println!(
         "{prefix}FPIR{} : {}",
@@ -1251,7 +1314,7 @@ fn print_identify_report(prefix: &str, report: &IdentifyReport) {
         } else {
             ""
         },
-        format_fraction(report.fpir, report.fpir_denominator(), report.fpir_rate())
+        format_fraction_with_ci(report.fpir, report.fpir_denominator(), report.fpir_rate())
     );
     println!(
         "{prefix}operating point  : {:.3} ({})",
@@ -1259,13 +1322,16 @@ fn print_identify_report(prefix: &str, report: &IdentifyReport) {
         report.threshold_source.as_str()
     );
     println!("{prefix}sweep:");
-    println!("  {:>9}  {:>16}  {:>16}", "threshold", "DIR", "FPIR");
+    println!(
+        "  {:>9}  {:<42}  {:<42}",
+        "threshold", "DIR (95% CI)", "FPIR (95% CI)"
+    );
     for point in &report.sweep {
         println!(
-            "  {:>9.3}  {:>16}  {:>16}",
+            "  {:>9.3}  {:<42}  {:<42}",
             point.threshold,
-            format_fraction(point.dir, point.dir_denominator, point.dir_rate()),
-            format_fraction(point.fpir, point.fpir_denominator, point.fpir_rate())
+            format_fraction_with_ci(point.dir, point.dir_denominator, point.dir_rate()),
+            format_fraction_with_ci(point.fpir, point.fpir_denominator, point.fpir_rate())
         );
     }
     println!("{prefix}per-identity:");
@@ -1515,7 +1581,11 @@ fn identify_json(
     elapsed: f64,
 ) -> Value {
     let gate_enabled = args.has("gate");
-    let excluded_images = if gate_enabled { stats.skipped } else { 0 };
+    let would_fail_images = stats.skipped;
+    // Keep the historical meaning of this field: gate-rejected images, whether or not
+    // the gate actually ran. `excluded_by_gate` is the strict count for this run.
+    let excluded_images = would_fail_images;
+    let excluded_by_gate = if gate_enabled { would_fail_images } else { 0 };
     let excluded: Vec<Value> = if gate_enabled {
         stats
             .rejections
@@ -1553,7 +1623,8 @@ fn identify_json(
                 "max_pose_offset": thresholds.max_pose_offset,
             },
             "excluded_images": excluded_images,
-            "would_fail_images": stats.skipped,
+            "excluded_by_gate": excluded_by_gate,
+            "would_fail_images": would_fail_images,
             "rejected_probes": rejected_probes,
             "excluded": excluded,
         },

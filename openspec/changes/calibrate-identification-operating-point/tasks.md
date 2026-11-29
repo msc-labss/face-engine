@@ -37,6 +37,14 @@
 - [x] 6.3 Run the documented disjoint benchmark twice; verify the metrics and threshold are identical within floating-point tolerance.
 - [x] 6.4 Commit the change and verify `git status --porcelain` is empty and the commit contains no evaluation images or model binaries.
 
+## 7. Review fixes
+
+- [x] 7.1 Make `--fpir` fall back above the maximum score for any allowed false-accept count; verify the tied-top-score unit test and a duplicate-probe fixture both select a threshold and report FPIR 0.
+- [x] 7.2 Evaluate the gated gallery first for `--fpir` when the ungated gallery has no unknown probes, reusing that threshold for the ungated report; verify a gating-induced-unknown fixture reports gated FPIR and an undefined ungated FPIR.
+- [x] 7.3 Preserve the legacy `gate.excluded_images` value and add `excluded_by_gate`/`would_fail_images`; verify ungated and gated JSON reports.
+- [x] 7.4 Add 95% confidence intervals to the human sweep table; verify the operating-point and sweep lines in `identify` output.
+- [x] 7.5 Add threshold source, known/unknown counts and denominators to every 1:N benchmark row; verify the matrix is self-describing.
+
 ## Workflow follow-up
 
 - Archive the change after review.

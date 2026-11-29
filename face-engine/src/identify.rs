@@ -444,6 +444,19 @@ pub fn evaluate(
     })
 }
 
+/// Number of probes whose identity is absent from the gallery.
+pub fn unknown_probe_count(probes: &[GalleryEntry], gallery: &Gallery) -> usize {
+    let gallery_identities: BTreeSet<&str> = gallery
+        .entries
+        .iter()
+        .map(|entry| entry.identity.as_str())
+        .collect();
+    probes
+        .iter()
+        .filter(|probe| !gallery_identities.contains(probe.identity.as_str()))
+        .count()
+}
+
 /// Smallest observed threshold whose false-accept count is at or below the target.
 fn select_threshold(scores: &[f32], target: f32) -> Result<f32, String> {
     if !target.is_finite() || !(0.0..=1.0).contains(&target) {
@@ -466,25 +479,19 @@ fn select_threshold(scores: &[f32], target: f32) -> Result<f32, String> {
         }
     }
 
-    if allowed == 0 {
-        let max = *sorted.last().expect("non-empty");
-        let mut threshold = max + 1e-6;
-        if threshold > 1.0 {
-            threshold = 1.0;
-        }
-        let count = sorted.len() - sorted.partition_point(|&score| score < threshold);
-        if count == 0 {
-            return Ok(threshold);
-        }
-        let best = count as f32 / sorted.len() as f32;
-        return Err(format!(
-            "--fpir {target:.4} cannot be met: best achievable FPIR is {best:.4} at threshold \
-             {threshold:.3}"
-        ));
+    let max = *sorted.last().expect("non-empty");
+    let mut threshold = max + 1e-6;
+    if threshold > 1.0 {
+        threshold = 1.0;
     }
-
+    let count = sorted.len() - sorted.partition_point(|&score| score < threshold);
+    if count <= allowed {
+        return Ok(threshold);
+    }
+    let best = count as f32 / sorted.len() as f32;
     Err(format!(
-        "--fpir {target:.4} cannot be met on the observed scores"
+        "--fpir {target:.4} cannot be met: best achievable FPIR is {best:.4} at threshold \
+         {threshold:.3}"
     ))
 }
 
@@ -783,6 +790,39 @@ mod tests {
         assert_eq!(report.fpir, 0);
         assert_eq!(report.threshold_source, ThresholdSource::TargetFpir);
         assert!(report.underpowered);
+    }
+
+    #[test]
+    fn target_fpir_clears_a_tied_top_score_group() {
+        let gallery_entries = vec![entry("a", "a/1.jpg", vec![1.0, 0.0])];
+        let probes = vec![
+            entry("x", "p/x1.jpg", vec![1.0, 0.1]),
+            entry("x", "p/x2.jpg", vec![1.0, 0.1]),
+            entry("y", "p/y1.jpg", vec![1.0, 0.3]),
+        ];
+        let report = evaluate(
+            &probes,
+            &gallery(&gallery_entries),
+            EvaluateOptions {
+                protocol: Protocol::Disjoint,
+                policy: ThresholdPolicy::TargetFpir { target: 0.5 },
+                gallery_identities_before_gate: 1,
+            },
+        )
+        .expect("tied top scores still have a valid threshold");
+        assert_eq!(report.fpir, 0);
+        assert!(report.threshold > 0.99);
+        assert!(report.underpowered);
+    }
+
+    #[test]
+    fn unknown_probe_count_matches_the_partition() {
+        let gallery_entries = vec![entry("a", "a/1.jpg", vec![1.0, 0.0])];
+        let probes = vec![
+            entry("a", "p/a.jpg", vec![1.0, 0.0]),
+            entry("b", "p/b.jpg", vec![0.0, 1.0]),
+        ];
+        assert_eq!(unknown_probe_count(&probes, &gallery(&gallery_entries)), 1);
     }
 
     #[test]

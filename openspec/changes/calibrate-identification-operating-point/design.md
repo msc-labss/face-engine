@@ -70,9 +70,11 @@ selection uses the sorted unknown-probe top scores: the smallest threshold whose
 it is at most `floor(target * n_unknown)`, with the same tie and epsilon handling as
 `metrics::tar_at_far`. The selected point reports achieved FPIR, DIR, both counts, Wilson intervals,
 and `underpowered` when `n_unknown * target < 5`. If no threshold in `[-1, 1]` can meet the target
-(e.g. a score of 1.0 at target 0), the command errors with the best achievable FPIR. Changing the
-global default to 0.38 was rejected: the evidence is 15 identities and it would silently change
-every 1:1 user.
+(e.g. a score of 1.0 at target 0), the command errors with the best achievable FPIR. When `--gate`
+is combined with `--fpir`, the gated partition selects the threshold; if the ungated gallery has
+no unknown probes, its report reuses the gated threshold and leaves FPIR undefined rather than
+aborting the run. Changing the global default to 0.38 was rejected: the evidence is 15 identities
+and it would silently change every 1:1 user.
 
 ### 5. Sweep grid
 

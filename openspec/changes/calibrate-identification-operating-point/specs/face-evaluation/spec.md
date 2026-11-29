@@ -115,8 +115,13 @@ confidence interval. Without either flag it SHALL use the configured 1:1 thresho
 
 #### Scenario: No unknown probes
 
-- **WHEN** `--fpir` is supplied and no probe identity is absent from the gallery
+- **WHEN** `--fpir` is supplied and neither the ungated nor the gated gallery contains an unknown probe
 - **THEN** the command exits with a clear error because FPIR is undefined
+
+#### Scenario: Gating creates unknowns
+
+- **WHEN** `--gate` removes every gallery image of an identity whose probes are present
+- **THEN** the gated report counts those probes as unknown, selects the operating point from them, and the ungated report reuses that threshold with FPIR undefined
 
 #### Scenario: Conflicting flags
 

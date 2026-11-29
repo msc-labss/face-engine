@@ -7,15 +7,15 @@ Local-only benchmark matrix. Datasets are not redistributed; every run records i
 | Dataset / protocol | n | TAR@FAR 0.01 | TAR@FAR 0.001 | AUC | EER | rank-1 / rank-5 / DIR / FPIR | Date | Provenance |
 |---|---|---|---|---|---|---|---|---|
 | local-portraits 1:1 | 1,596 pairs (55 genuine / 1,541 impostor) | 1.0000 | 1.0000 (underpowered) | 1.0000 | 0.360 (0.0%) | — | 2026-11-26 | `eval-data/dataset.json`; `eval-data/pairs.txt` |
-| local-portraits 1:N | 58 probes (57 closed-set, 1 skipped) | — | — | — | — | rank-1 57/57; rank-5 57/57; DIR 56/57; FPIR 0/58 | 2026-11-26 | `eval-data/dataset.json`; `identify eval-data` |
+| local-portraits 1:N (simulation) | 58 probes (57 closed-set, 1 skipped) | — | — | — | — | rank-1 57/57; rank-5 57/57; DIR 56/57; FPIR 0/58 at 0.363 (default_1to1) | 2026-11-26 | `eval-data/dataset.json`; `identify eval-data`; 58 known / 0 unknown; 57 rankable; FPIR simulation |
 | LFW 1:1 (ungated) | 6,000 pairs (3,000 / 3,000) | 0.9003 | 0.7783 (underpowered) | 0.9821 | 0.275 (5.23%) | — | 2026-11-26 | `LFW` dataset; `pairs-face-engine.txt` |
 | LFW 1:1 (gated) | 4,449 pairs (2,290 / 2,159) | 0.9031 | 0.7812 (underpowered) | 0.9837 | 0.275 (4.97%) | — | 2026-11-26 | same, `--gate`; 1,551 pairs / 1,053 images excluded |
 | portrait-vs-candid 1:1 | 924 pairs (61 genuine / 863 impostor) | 0.8852 | 0.8525 (underpowered) | 0.9771 | 0.260 (4.79%) | — | 2026-11-26 | `eval-candid/cross/dataset.json`; 15 identities |
 | portrait-vs-candid 1:1 (gated) | 504 pairs (35 / 469) | 0.9143 (underpowered) | 0.9143 (underpowered) | 0.9656 | 0.320 (4.39%) | — | 2026-11-26 | same, `--gate`; 420 pairs / 10 images excluded |
 | candid-vs-candid 1:1 | 231 pairs (7 genuine / 224 impostor) | 1.0000 (underpowered) | 1.0000 (underpowered) | 1.0000 | 0.380 (0.0%) | — | 2026-11-30 | `eval-candid/candid/dataset.json`; `eval-candid/candid/pairs.txt` |
-| candid 1:N (default, simulation) | 22 probes (14 closed-set, 8 skipped) | — | — | — | — | rank-1 14/14; rank-5 14/14; DIR 14/14; FPIR 4/22 (18.2%) at 0.363 | 2026-11-26 | `eval-candid/candid/dataset.json`; 15 identities; leave-one-identity-out FPIR |
-| candid 1:N (gated gallery, simulation) | 22 probes (7 closed-set, 15 skipped) | — | — | — | — | rank-1 7/7; DIR 7/7; FPIR 2/22 (9.1%) at 0.363 | 2026-11-26 | same, `--gate`; simulation |
-| candid 1:N (gated probes, simulation) | 12 probes (7 closed-set, 5 skipped) | — | — | — | — | rank-1 7/7; DIR 7/7; FPIR 2/12 (16.7%) at 0.363 | 2026-11-26 | same, `--gate-probes`; simulation |
+| candid 1:N (default, simulation) | 22 probes (14 closed-set, 8 skipped) | — | — | — | — | rank-1 14/14; rank-5 14/14; DIR 14/14; FPIR 4/22 (18.2%) at 0.363 (default_1to1) | 2026-11-26 | `eval-candid/candid/dataset.json`; 15 identities; 22 known / 0 unknown; 14 rankable; leave-one-identity-out FPIR |
+| candid 1:N (gated gallery, simulation) | 22 probes (7 closed-set, 15 skipped) | — | — | — | — | rank-1 7/7; DIR 7/7; FPIR 2/22 (9.1%) at 0.363 (default_1to1) | 2026-11-26 | same, `--gate`; 22 known / 0 unknown; 7 rankable; simulation |
+| candid 1:N (gated probes, simulation) | 12 probes (7 closed-set, 5 skipped) | — | — | — | — | rank-1 7/7; DIR 7/7; FPIR 2/12 (16.7%) at 0.363 (default_1to1) | 2026-11-26 | same, `--gate-probes`; 12 known / 0 unknown; 7 rankable; simulation |
 | candid 1:N (disjoint, 10 gallery / 15 probe identities) | 22 probes (14 known / 8 unknown) | — | — | — | — | rank-1 13/14; DIR 13/14 (92.9%, CI 68.5–98.7%); FPIR 0/8 (0.0%, CI 0–32.4%) at 0.326 (`target_fpir` 0.01) | 2026-11-30 | local split; gallery portraits (10 ids), probes candid (15 ids); unknown = mike_pence, mitt_romney, nancy_pelosi, pete_buttigieg, ted_cruz; underpowered |
 | CFP-FP 1:1 | not run | — | — | — | — | — | — | dataset not available; generic importer tested |
 | AgeDB 1:1 | not run | — | — | — | — | — | — | dataset not available; generic importer tested |
@@ -51,9 +51,10 @@ Local-only benchmark matrix. Datasets are not redistributed; every run records i
   FPIR. On the same 22 probes, 0.380 gives DIR 14/14 and FPIR 0/22; 0.405 gives DIR 12/14 and
   FPIR 0/22. The 0.38–0.40 window is a candidate on 15 identities, not a production claim:
   0/22 has a 95% upper bound near 15%.
-- The candid 1:N rows without `--gallery` are leave-one-identity-out simulations: each probe is
-  ranked against a gallery with its own identity removed, so the value is a confusion rate, not
-  FPIR over truly unknown identities. The disjoint row is the first real open-set measurement.
+- The local-portraits and candid 1:N rows without `--gallery` are leave-one-identity-out
+  simulations: each probe is ranked against a gallery with its own identity removed, so the value
+  is a confusion rate, not FPIR over truly unknown identities. The disjoint row is the first real
+  open-set measurement.
 - The disjoint row uses a pre-registered split: gallery = portraits of the ten identities not in
   the unknown list; probes = all 15 candid identities. The 8 unknown probes (Pence, Romney,
   Pelosi, Buttigieg, Cruz) give FPIR 0/8 (CI 0–32.4%), which is underpowered. DIR is 13/14: the
