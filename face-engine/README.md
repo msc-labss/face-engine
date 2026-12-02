@@ -70,9 +70,11 @@ environment variables are the documented `FACE_ENGINE_*` options below.
 
 The default 1:1 threshold is `0.363` (SFace reference). `--threshold <value>` sets it explicitly,
 `FACE_ENGINE_THRESHOLD=0.32` sets the environment default, and the report records the source
-(`explicit`, `env` or `default_1to1`). For 1:N, prefer `--gallery <dir> --fpir 0.01`: the threshold
-is then selected from the measured unknown-probe FPIR and reported as `target_fpir`, instead of
-being inherited from the 1:1 default. The choice is always shown in the threshold sweep.
+(`explicit`, `env` or `default_1to1`). For 1:N, pass `--gallery <dir>` and choose the operating
+point explicitly. `--fpir <target>` selects the smallest threshold whose measured FPIR on the same
+unknown probes is at or below the target; that selection is in-sample, so use it for exploration,
+not as an independent FPIR estimate. For an external benchmark, pre-register a fixed `--threshold`
+(see `BENCHMARKS.md`). The choice is always shown in the threshold sweep.
 
 The enrollment quality gate defaults to a largest face side of 80 px, detection score
 0.80, Laplacian-variance blur 50 and pose offset 0.25. Override them with
@@ -111,6 +113,13 @@ domain-shift checks. No dataset is redistributed:
 python3 tools/import_lfw.py "$LFW_ROOT"
 face-engine eval "$LFW_ROOT/pairs-face-engine.txt" --gate --json
 
+# LFW open-set 1:N split (local-only; symlinks, no image copies)
+python3 tools/build_1n_split.py "$LFW_ROOT" \
+  --out "$LFW_ROOT/splits/1n-v1" \
+  --gallery 1000 --known 500 --unknown 1000 --seed lfw-1n-v1
+face-engine identify "$LFW_ROOT/splits/1n-v1/probes" \
+  --gallery "$LFW_ROOT/splits/1n-v1/gallery" --threshold 0.40 --json
+
 # Generic normalized pair list for CFP-FP / AgeDB
 python3 tools/import_pairs.py "$DATASET_ROOT" --pairs "$PAIRS" \
   --name "CFP-FP" --version "..." --source "..." --licence "..."
@@ -127,6 +136,25 @@ python3 tools/build_cross_pairs.py /tmp/scan.tsv /tmp/candid-scan.tsv \
 See `BENCHMARKS.md` for the measured LFW and candid results. CFP-FP and AgeDB are supported
 through the generic normalized-pair importer; the matrix marks them not run when the local
 datasets are unavailable.
+
+### LFW open-set 1:N split
+
+The 1:1 LFW row cannot answer an FPIR question. `tools/build_1n_split.py` builds a deterministic
+open-set split from the same local tree: 1,000 gallery identities, 500 known probes (a second image
+of a gallery identity) and 1,000 unknown probes (identities absent from the gallery). Identity order
+is SHA-256(seed + NUL + identity), images are taken in sorted order, and the same source, seed and
+counts reproduce the same split.
+
+The output is a symlink tree, not a copy: `gallery/<identity>/<image>`, `probes/<identity>/<image>`,
+`split.json` and a `dataset.json` in each root. The builder refuses a non-empty destination and
+fails without writing partial output. LFW is research-use and local-only; never commit the split or
+its manifest.
+
+The 0.363 1:1 default is kept as a baseline row. 0.40 is the pre-registered candidate operating
+point from the candid sweep (0.38-0.40 gives DIR 14/14 and FPIR 0/22; 0.41 drops DIR to 12/14).
+`--fpir 0.01` selects a threshold on the same unknown probes, so it is in-sample evidence, not an
+independent FPIR estimate. This is a full-pipeline benchmark (YuNet detection, alignment and SFace),
+not a model-card number.
 
 ## Pipeline
 
@@ -223,6 +251,17 @@ quality and probe quality separately.
 FPIR 0/58 has a 95% Wilson upper bound of about 6.3%; it is not a production
 false-identification claim. The set is still 20 identities of official portraits.
 
+### LFW open-set 1:N (2026-12-02)
+
+The 20-identity set is a closed-set check. The powered open-set check is the LFW split built by
+`tools/build_1n_split.py`: 1,000 gallery identities, 500 known probes and 1,000 unknown probes,
+with the seed fixed before the run. At the 0.363 1:1 default, FPIR is **642/1,000 (64.2%)**;
+at the pre-registered 0.40 point it is **325/1,000 (32.5%)** and DIR is **364/500 (72.8%)**.
+Reaching 1% FPIR needs 0.573 and costs DIR (**220/500, 44.0%**); that threshold was selected on
+the same unknown probes, so the 0.9% is in-sample. The 0.363 default is a 1:1 threshold, not a
+1:N operating point: a per-pair FAR that looks small in 1:1 is multiplied by 1,000 gallery
+identities. Details and provenance are in `BENCHMARKS.md`.
+
 ### External and candid checks
 
 The local set is the easy baseline. `BENCHMARKS.md` has the full matrix; the headline results
@@ -230,12 +269,16 @@ are:
 
 - **LFW 1:1:** 6,000 pairs, AUC **0.982**, EER **5.2%**, TAR@FAR=0.01 **0.900**,
   TAR@FAR=0.001 **0.778** (underpowered). The local AUC 1.0 did not transfer.
+- **LFW 1:N open-set:** 1,000 gallery identities, 500 known / 1,000 unknown probes. At 0.363,
+  DIR **369/500 (73.8%, CI 69.8–77.5%)** and FPIR **642/1,000 (64.2%, CI 61.2–67.1%)**; at the
+  pre-registered 0.40, DIR **364/500 (72.8%)** and FPIR **325/1,000 (32.5%, CI 29.7–35.5%)**;
+  1% FPIR needs 0.573 and DIR **220/500 (44.0%)**, an in-sample point.
 - **Portrait-vs-candid 1:1:** 924 pairs, AUC **0.977**, EER **4.8%**, TAR@FAR=0.01
   **0.885**; curated solo speech photos, not crowds.
-- **Candid 1:N:** 22 probes (14 closed-set, 8 skipped), rank-1 **14/14**, DIR **14/14**,
-  FPIR **4/22 (18.2%, 95% CI 7.3–38.5%)**. This is the real open-set warning: four probes
-  matched another identity above 0.363 on 15 identities. Gating the gallery halves FPIR
-  but leaves only seven closed-set probes.
+- **Candid 1:N (domain-shift/threshold sensitivity):** 22 probes (14 closed-set, 8 skipped),
+  rank-1 **14/14**, DIR **14/14**, FPIR **4/22 (18.2%, 95% CI 7.3–38.5%)** at 0.363; 0.38-0.40
+  gives **0/22** without DIR loss. This 15-identity check motivated the 0.40 candidate; it is
+  not a powered FPIR measurement.
 
 The candid set is audited: 22 solo images across 15 of the 20 identities; Hillary Clinton
 had only a campaign poster, while Kamala Harris, Condoleezza Rice, Colin Powell and Al Gore
@@ -352,10 +395,11 @@ JPEGs); a real camera was not available, so capture-tool compatibility is untest
 - **Quality-gate blur and pose thresholds are provisional.** They are calibrated on the
   local portrait set, not on a deployment camera; `scan` and the quality bins are the
   calibration path. Probe gating is opt-in (`identify --gate-probes`).
-- **Open-set 1:N is not production-ready.** On the 15-identity candid subset, FPIR is
-  4/22 (18.2%, 95% CI 7.3–38.5%), and LFW TAR@FAR=0.01 is 0.900. The local portrait FPIR
-  0/58 is a ceiling effect; collect more candid data and calibrate 1:N before a watchlist
-  claim.
+- **Open-set 1:N is not production-ready.** On the 1,000-identity LFW split, the 0.363 1:1
+  default gives FPIR 642/1,000 (64.2%) and the pre-registered 0.40 point gives 325/1,000
+  (32.5%); DIR is 73.8% and 72.8%. A 1% FPIR point needs 0.573 and DIR 44.0% (in-sample). The
+  candid 4/22 (18.2%) is the domain-shift and threshold-sensitivity warning, not a comparable
+  FPIR. Calibrate a deployment gallery and threshold before any watchlist claim.
 - **No anti-spoofing.** A printed photo will match.
 - Detection is fixed at 640×640; small faces in very large frames will suffer.
 - YuNet is a lightweight detector: extreme poses and occlusions that the vendor engine

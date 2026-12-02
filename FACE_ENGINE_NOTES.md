@@ -130,6 +130,25 @@ the Hugging Face `bitmind/lfw` parquet mirror because the official UMass host di
 resolve; the official 10-fold pair list came from the scikit-learn/figshare mirror. Local
 only, not redistributed.
 
+**Open-set LFW split** — the 6,000-pair row above is 1:1 and cannot answer an FPIR question.
+`tools/build_1n_split.py` builds a deterministic disjoint 1:N split from the same local tree:
+1,000 gallery identities, 500 known probes (a second image of a gallery identity) and 1,000
+unknown probes (identities absent from the gallery), selected by SHA-256(seed + NUL + identity).
+The builder writes a symlink tree plus `split.json` and a `dataset.json` in each root; it copies
+nothing and refuses a non-empty destination. Run it with `--seed lfw-1n-v1`, then evaluate at the
+pre-registered 0.40 threshold; `--fpir 0.01` is an in-sample secondary check. See `BENCHMARKS.md`
+for the measured rows. LFW is research-use and local-only.
+
+On the pre-registered split, the full pipeline at 0.363 gives DIR 369/500 (73.8%) and
+**FPIR 642/1,000 (64.2%)**; at the pre-registered 0.40 point DIR is 364/500 (72.8%) and
+FPIR 325/1,000 (32.5%). The `--fpir 0.01` point selects 0.573 and reports DIR 220/500 (44.0%)
+and FPIR 9/1,000 (0.9%), but that threshold is in-sample. Rank-1 is 373/500 (74.6%) and
+rank-5 407/500 (81.4%). The gallery-size amplification is the finding: a per-pair FAR that
+looks small in 1:1 becomes a majority FPIR at 1,000 identities. The 0.363 default is not a 1:N
+operating point, and the candid 4/22 is a 15-identity threshold-sensitivity check, not a
+comparable FPIR. The rows are full-pipeline numbers: LFW is pre-aligned, but the engine
+re-detects and re-aligns it before SFace.
+
 **Candid and cross-set** — 22 audited solo event images across 15 identities. The
 portrait-vs-candid 1:1 set has 61 genuine / 863 impostor pairs: AUC 0.977, EER 4.8%,
 TAR@FAR=0.01 0.885, TAR@FAR=0.001 0.853 (underpowered); with `--gate`, 504 pairs remain
@@ -200,9 +219,12 @@ FAR-derived integer scale.
   the portrait-vs-candid cross-set gives AUC 0.977 and TAR@FAR=0.01 0.885. Age gaps,
   candid lighting, profile poses and demographic breadth remain under-represented.
 - **Open-set 1:N is the weak spot.** The local FPIR 0/58 is a ceiling effect. On the
-  15-identity candid set, FPIR is 4/22 (18.2%, 95% CI 7.3–38.5%); gating the gallery halves
-  it to 2/22 but leaves only seven closed-set probes. The 1:N threshold needs calibration
-  and more identities before a watchlist claim.
+  1,000-identity LFW split, the 0.363 1:1 default gives FPIR 642/1,000 (64.2%) and the
+  pre-registered 0.40 point gives 325/1,000 (32.5%); DIR is 73.8% and 72.8%. A 1% FPIR point
+  needs 0.573 and DIR 44.0% (in-sample). The 15-identity candid set gives 4/22 (18.2%,
+  95% CI 7.3–38.5%) at 0.363 and 0/22 at 0.38-0.40; that is the domain-shift and
+  threshold-sensitivity check, not a comparable FPIR. Gallery size and threshold both need
+  deployment calibration before a watchlist claim.
 - **No anti-spoofing.** A photo of a face matches.
 - **Single-threaded.** Inference uses one core; batching or a thread pool would help
   throughput but the models are small enough that I/O dominates for large images.

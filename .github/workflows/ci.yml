@@ -34,6 +34,9 @@ jobs:
       - name: Check models are present
         run: test -s models/yunet.onnx && test -s models/sface.onnx
 
+      - name: Python fixture tests
+        run: python3 tools/test_importers.py
+
       - name: Format
         run: cargo fmt --check
 

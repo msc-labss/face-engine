@@ -63,19 +63,24 @@ leave-one-identity-out simulation and is labelled as such.
 | LFW, 1:1 (6,000 pairs) | AUC 0.982, EER 5.2%, TAR@FAR 0.01 0.900 |
 | Portrait-vs-candid, 1:1 (924 pairs) | AUC 0.977, EER 4.8%, TAR@FAR 0.01 0.885 |
 | Candid-vs-candid, 1:1 (7 genuine / 224 impostor) | EER 0.380; highest impostor 0.3789 |
-| Candid 1:N, self-gallery (22 probes) | FPIR 4/22 at the 1:1 default 0.363 — simulation |
+| Candid 1:N, self-gallery (22 probes) | FPIR 4/22 at the 1:1 default 0.363 — 15-identity simulation |
 | Candid 1:N, disjoint (14 known / 8 unknown) | DIR 13/14, FPIR 0/8 at `--fpir 0.01`, underpowered |
+| LFW 1:N open-set (1,000 gallery, 500 known / 1,000 unknown) | DIR 364/500, FPIR 325/1,000 (32.5%) at 0.40; 642/1,000 (64.2%) at 0.363 |
+| LFW 1:N open-set (`--fpir 0.01`) | DIR 220/500, FPIR 9/1,000 (0.9%) at 0.573 — in-sample, not independent |
 
 The full matrix, provenance and run dates are in [`face-engine/BENCHMARKS.md`](face-engine/BENCHMARKS.md).
 The local portrait AUC is a ceiling; use the LFW and candid rows for external evidence.
 
 ## Caveats
 
-- **Open-set 1:N is the weak spot.** The first disjoint measurement is 0/8 with a 95% upper bound
-  near 32%, and the self-gallery 4/22 is a confusion-rate simulation. Calibrate on more identities
-  before any watchlist claim.
-- **The 0.363 threshold is the 1:1 default.** The same-domain candid 1:1 EER is 0.380, and a sweep
-  shows the default is below the false-match ceiling. Select a 1:N operating point explicitly.
+- **Open-set 1:N is the weak spot.** On a 1,000-identity LFW split, the 0.363 1:1 default accepts
+  a false identity for 642/1,000 unknown probes (64.2%); the pre-registered 0.40 point gives
+  325/1,000 (32.5%), and 1% FPIR needs 0.573 with DIR 44.0% (in-sample). The candid 4/22 is a
+  15-identity domain-shift/threshold-sensitivity check, not a powered FPIR measurement. Calibrate
+  a deployment gallery before any watchlist claim.
+- **The 0.363 threshold is the 1:1 default.** The same-domain candid 1:1 EER is 0.380, and the
+  LFW 1:N result shows the default is far below a usable 1:N operating point. Select a 1:N
+  threshold explicitly.
 - **No attributes, liveness or tracking.** Gender, age, expression, glasses, masks and anti-spoofing
   are absent; video would need IoU/embedding tracking.
 - **Detector limits.** Fixed 640×640 input; faces below roughly 40 px in a large frame are likely

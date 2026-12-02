@@ -10,6 +10,9 @@ Local-only benchmark matrix. Datasets are not redistributed; every run records i
 | local-portraits 1:N (simulation) | 58 probes (57 closed-set, 1 skipped) | — | — | — | — | rank-1 57/57; rank-5 57/57; DIR 56/57; FPIR 0/58 at 0.363 (default_1to1) | 2026-11-26 | `eval-data/dataset.json`; `identify eval-data`; 58 known / 0 unknown; 57 rankable; FPIR simulation |
 | LFW 1:1 (ungated) | 6,000 pairs (3,000 / 3,000) | 0.9003 | 0.7783 (underpowered) | 0.9821 | 0.275 (5.23%) | — | 2026-11-26 | `LFW` dataset; `pairs-face-engine.txt` |
 | LFW 1:1 (gated) | 4,449 pairs (2,290 / 2,159) | 0.9031 | 0.7812 (underpowered) | 0.9837 | 0.275 (4.97%) | — | 2026-11-26 | same, `--gate`; 1,551 pairs / 1,053 images excluded |
+| LFW 1:N open-set (1,000 gallery, 0.363 baseline) | 1,500 probes (500 known / 1,000 unknown); 1,000 gallery | — | — | — | — | rank-1 373/500 (74.6%); rank-5 407/500 (81.4%); DIR 369/500 (73.8%, CI 69.8–77.5%); FPIR 642/1,000 (64.2%, CI 61.2–67.1%) at 0.363 (`default_1to1`) | 2026-12-02 | `$LFW_ROOT/splits/1n-v1/split.json`; seed `lfw-1n-v1`; protocol `lfw_open_set_1n`; LFW research-use, local-only |
+| LFW 1:N open-set (1,000 gallery, 0.40 pre-registered) | same 2,500 images | — | — | — | — | rank-1 373/500; rank-5 407/500; DIR 364/500 (72.8%, CI 68.7–76.5%); FPIR 325/1,000 (32.5%, CI 29.7–35.5%) at 0.40 (`explicit`) | 2026-12-02 | same split; pre-registered threshold; 131/1,000 gallery images would fail the gate |
+| LFW 1:N open-set (1,000 gallery, `--fpir 0.01`, **in-sample**) | same 2,500 images | — | — | — | — | rank-1 373/500; rank-5 407/500; DIR 220/500 (44.0%, CI 39.7–48.4%); FPIR 9/1,000 (0.9%, CI 0.47–1.70%) at 0.573 (`target_fpir`; in-sample) | 2026-12-02 | same split; threshold selected on the same unknown probes; not an independent FPIR estimate |
 | portrait-vs-candid 1:1 | 924 pairs (61 genuine / 863 impostor) | 0.8852 | 0.8525 (underpowered) | 0.9771 | 0.260 (4.79%) | — | 2026-11-26 | `eval-candid/cross/dataset.json`; 15 identities |
 | portrait-vs-candid 1:1 (gated) | 504 pairs (35 / 469) | 0.9143 (underpowered) | 0.9143 (underpowered) | 0.9656 | 0.320 (4.39%) | — | 2026-11-26 | same, `--gate`; 420 pairs / 10 images excluded |
 | candid-vs-candid 1:1 | 231 pairs (7 genuine / 224 impostor) | 1.0000 (underpowered) | 1.0000 (underpowered) | 1.0000 | 0.380 (0.0%) | — | 2026-11-30 | `eval-candid/candid/dataset.json`; `eval-candid/candid/pairs.txt` |
@@ -38,6 +41,24 @@ Local-only benchmark matrix. Datasets are not redistributed; every run records i
   gate's effect: 1,053 images (many LFW faces below 80 px) and 1,551 pairs are excluded.
   The ungated row is the standard protocol.
 - LFW runtime: 623 s (10.4 min) for 6,000 pairs, cached per image, on this machine.
+- The LFW 1:N split is the gallery-size check the 15-identity candid set could not provide.
+  At the 0.363 1:1 default, a 1,000-identity gallery accepts a false identity for 642/1,000
+  unknown probes (64.2%). The pre-registered 0.40 point halves it to 325/1,000 (32.5%) while
+  DIR falls only from 73.8% to 72.8%. Achieving 1% FPIR requires 0.573 and costs DIR
+  (220/500, 44.0%). The mechanism is gallery size: a per-pair FAR that looks small in 1:1 is
+  multiplied by 1,000 gallery identities. The 0.363 default is a 1:1 threshold, not a 1:N
+  operating point, and the candid 18.2% is a 15-identity simulation, not a comparable FPIR.
+- The `--fpir 0.01` row is **in-sample**: 0.573 was selected on the same 1,000 unknown probes
+  used to report FPIR, so 0.9% is optimistic. The 0.40 row is the pre-registered independent
+  check. None of the three points is underpowered (the 1% target expects 10 false accepts),
+  but none is a production watchlist claim; the 1,000-identity gallery is the relevant scale.
+- The LFW 1:N rows are full-pipeline numbers (YuNet detection, alignment and SFace), not the
+  SFace model card's 99.6% LFW accuracy. LFW images are pre-aligned and are re-detected by the
+  engine. 131/1,000 gallery images would fail the enrollment gate (100 `off_pose`, 39 `blurry`,
+  1 `low_detection_score`) but remain enrolled in these ungated rows; a gated variant is a
+  follow-up. Each threshold point took about 180 s on this machine (2,500 images, single
+  threaded). The split manifest checksum is
+  `39efde44ad9855ef9f7b06672c1b995b5d353f1b97888066a68ed9cf1225fcec` and is unchanged by the runs.
 - The candid set is an audited subset: 22 solo event photos across 15 of the 20 identities.
   Hillary Clinton had only a campaign poster; Kamala Harris, Condoleezza Rice, Colin Powell and
   Al Gore had no usable solo candid image. 61 downloaded images were excluded; they are in
